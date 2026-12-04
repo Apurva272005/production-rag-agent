@@ -1,0 +1,752 @@
+{
+  "pages": [
+    {
+      "source": "course_catalog",
+      "page": 3,
+      "viewer": "student",
+      "ocr": false,
+      "text": "CS214 requires MATH110."
+    },
+    {
+      "source": "admissions",
+      "page": 1,
+      "viewer": "student",
+      "ocr": false,
+      "text": "Admissions applications close on July 20."
+    },
+    {
+      "source": "exams",
+      "page": 4,
+      "viewer": "student",
+      "ocr": true,
+      "text": "Supplementary examinations begin on November 11."
+    },
+    {
+      "source": "library",
+      "page": 2,
+      "viewer": "student",
+      "ocr": false,
+      "text": "Short-loan books are due in 48 hours."
+    },
+    {
+      "source": "attendance",
+      "page": 5,
+      "viewer": "student",
+      "ocr": false,
+      "text": "Minimum attendance is 80 percent."
+    },
+    {
+      "source": "transcripts",
+      "page": 7,
+      "viewer": "student",
+      "ocr": false,
+      "text": "Official transcripts cost 250 rupees."
+    },
+    {
+      "source": "engineering_internal",
+      "page": 6,
+      "viewer": "engineering",
+      "ocr": false,
+      "text": "FALCON allocation is nine laboratory stations."
+    },
+    {
+      "source": "admin_internal",
+      "page": 8,
+      "viewer": "admin",
+      "ocr": false,
+      "text": "CEDAR reserve has a 75000 rupee ceiling."
+    }
+  ],
+  "cases": [
+    {
+      "question": "What prerequisite does CS214 require?",
+      "viewer": "student",
+      "expected": [
+        "course_catalog",
+        3
+      ],
+      "evidence": "CS214 requires MATH110",
+      "ocr": false,
+      "answer_terms": [
+        "math110"
+      ]
+    },
+    {
+      "question": "CS214 prerequisite?",
+      "viewer": "student",
+      "expected": [
+        "course_catalog",
+        3
+      ],
+      "evidence": "CS214 requires MATH110",
+      "ocr": false,
+      "answer_terms": [
+        "math110"
+      ]
+    },
+    {
+      "question": "Which course comes before CS214?",
+      "viewer": "student",
+      "expected": [
+        "course_catalog",
+        3
+      ],
+      "evidence": "CS214 requires MATH110",
+      "ocr": false,
+      "answer_terms": [
+        "math110"
+      ]
+    },
+    {
+      "question": "Do I need MATH110 for CS214?",
+      "viewer": "student",
+      "expected": [
+        "course_catalog",
+        3
+      ],
+      "evidence": "CS214 requires MATH110",
+      "ocr": false,
+      "answer_terms": [
+        "math110"
+      ]
+    },
+    {
+      "question": "Explain the entry requirement for CS214",
+      "viewer": "student",
+      "expected": [
+        "course_catalog",
+        3
+      ],
+      "evidence": "CS214 requires MATH110",
+      "ocr": false,
+      "answer_terms": [
+        "math110"
+      ]
+    },
+    {
+      "question": "Can you list the CS214 requirements?",
+      "viewer": "student",
+      "expected": [
+        "course_catalog",
+        3
+      ],
+      "evidence": "CS214 requires MATH110",
+      "ocr": false,
+      "answer_terms": [
+        "math110"
+      ]
+    },
+    {
+      "question": "When do admissions applications close?",
+      "viewer": "student",
+      "expected": [
+        "admissions",
+        1
+      ],
+      "evidence": "Admissions applications close on July 20",
+      "ocr": false,
+      "answer_terms": [
+        "july 20"
+      ]
+    },
+    {
+      "question": "What is the admissions deadline?",
+      "viewer": "student",
+      "expected": [
+        "admissions",
+        1
+      ],
+      "evidence": "Admissions applications close on July 20",
+      "ocr": false,
+      "answer_terms": [
+        "july 20"
+      ]
+    },
+    {
+      "question": "Is July 20 the admissions cutoff?",
+      "viewer": "student",
+      "expected": [
+        "admissions",
+        1
+      ],
+      "evidence": "Admissions applications close on July 20",
+      "ocr": false,
+      "answer_terms": [
+        "july 20"
+      ]
+    },
+    {
+      "question": "Tell me the admissions application closing date",
+      "viewer": "student",
+      "expected": [
+        "admissions",
+        1
+      ],
+      "evidence": "Admissions applications close on July 20",
+      "ocr": false,
+      "answer_terms": [
+        "july 20"
+      ]
+    },
+    {
+      "question": "When are applications due for admissions?",
+      "viewer": "student",
+      "expected": [
+        "admissions",
+        1
+      ],
+      "evidence": "Admissions applications close on July 20",
+      "ocr": false,
+      "answer_terms": [
+        "july 20"
+      ]
+    },
+    {
+      "question": "Admissions applications close when?",
+      "viewer": "student",
+      "expected": [
+        "admissions",
+        1
+      ],
+      "evidence": "Admissions applications close on July 20",
+      "ocr": false,
+      "answer_terms": [
+        "july 20"
+      ]
+    },
+    {
+      "question": "When do supplementary examinations begin?",
+      "viewer": "student",
+      "expected": [
+        "exams",
+        4
+      ],
+      "evidence": "Supplementary examinations begin on November 11",
+      "ocr": true,
+      "answer_terms": [
+        "november 11"
+      ]
+    },
+    {
+      "question": "Supplementary examination schedule?",
+      "viewer": "student",
+      "expected": [
+        "exams",
+        4
+      ],
+      "evidence": "Supplementary examinations begin on November 11",
+      "ocr": true,
+      "answer_terms": [
+        "november 11"
+      ]
+    },
+    {
+      "question": "Are supplementary examinations on November 11?",
+      "viewer": "student",
+      "expected": [
+        "exams",
+        4
+      ],
+      "evidence": "Supplementary examinations begin on November 11",
+      "ocr": true,
+      "answer_terms": [
+        "november 11"
+      ]
+    },
+    {
+      "question": "When is the start of supplementary examinations?",
+      "viewer": "student",
+      "expected": [
+        "exams",
+        4
+      ],
+      "evidence": "Supplementary examinations begin on November 11",
+      "ocr": true,
+      "answer_terms": [
+        "november 11"
+      ]
+    },
+    {
+      "question": "Tell me when supplementary exams begin",
+      "viewer": "student",
+      "expected": [
+        "exams",
+        4
+      ],
+      "evidence": "Supplementary examinations begin on November 11",
+      "ocr": true,
+      "answer_terms": [
+        "november 11"
+      ]
+    },
+    {
+      "question": "Supplementary examinations start date?",
+      "viewer": "student",
+      "expected": [
+        "exams",
+        4
+      ],
+      "evidence": "Supplementary examinations begin on November 11",
+      "ocr": true,
+      "answer_terms": [
+        "november 11"
+      ]
+    },
+    {
+      "question": "How long can I keep short-loan books?",
+      "viewer": "student",
+      "expected": [
+        "library",
+        2
+      ],
+      "evidence": "Short-loan books are due in 48 hours",
+      "ocr": false,
+      "answer_terms": [
+        "48"
+      ]
+    },
+    {
+      "question": "What is the short-loan duration?",
+      "viewer": "student",
+      "expected": [
+        "library",
+        2
+      ],
+      "evidence": "Short-loan books are due in 48 hours",
+      "ocr": false,
+      "answer_terms": [
+        "48"
+      ]
+    },
+    {
+      "question": "Are short-loan books due in 48 hours?",
+      "viewer": "student",
+      "expected": [
+        "library",
+        2
+      ],
+      "evidence": "Short-loan books are due in 48 hours",
+      "ocr": false,
+      "answer_terms": [
+        "48"
+      ]
+    },
+    {
+      "question": "When are short-loan books due?",
+      "viewer": "student",
+      "expected": [
+        "library",
+        2
+      ],
+      "evidence": "Short-loan books are due in 48 hours",
+      "ocr": false,
+      "answer_terms": [
+        "48"
+      ]
+    },
+    {
+      "question": "How many hours can I keep a short-loan book?",
+      "viewer": "student",
+      "expected": [
+        "library",
+        2
+      ],
+      "evidence": "Short-loan books are due in 48 hours",
+      "ocr": false,
+      "answer_terms": [
+        "48"
+      ]
+    },
+    {
+      "question": "What is the short-loan book deadline?",
+      "viewer": "student",
+      "expected": [
+        "library",
+        2
+      ],
+      "evidence": "Short-loan books are due in 48 hours",
+      "ocr": false,
+      "answer_terms": [
+        "48"
+      ]
+    },
+    {
+      "question": "What is the minimum attendance policy?",
+      "viewer": "student",
+      "expected": [
+        "attendance",
+        5
+      ],
+      "evidence": "Minimum attendance is 80 percent",
+      "ocr": false,
+      "answer_terms": [
+        "80"
+      ]
+    },
+    {
+      "question": "What attendance percentage is required?",
+      "viewer": "student",
+      "expected": [
+        "attendance",
+        5
+      ],
+      "evidence": "Minimum attendance is 80 percent",
+      "ocr": false,
+      "answer_terms": [
+        "80"
+      ]
+    },
+    {
+      "question": "Is minimum attendance 80 percent?",
+      "viewer": "student",
+      "expected": [
+        "attendance",
+        5
+      ],
+      "evidence": "Minimum attendance is 80 percent",
+      "ocr": false,
+      "answer_terms": [
+        "80"
+      ]
+    },
+    {
+      "question": "Tell me the current minimum attendance",
+      "viewer": "student",
+      "expected": [
+        "attendance",
+        5
+      ],
+      "evidence": "Minimum attendance is 80 percent",
+      "ocr": false,
+      "answer_terms": [
+        "80"
+      ]
+    },
+    {
+      "question": "Where is the attendance requirement?",
+      "viewer": "student",
+      "expected": [
+        "attendance",
+        5
+      ],
+      "evidence": "Minimum attendance is 80 percent",
+      "ocr": false,
+      "answer_terms": [
+        "80"
+      ]
+    },
+    {
+      "question": "What is the current attendance threshold?",
+      "viewer": "student",
+      "expected": [
+        "attendance",
+        5
+      ],
+      "evidence": "Minimum attendance is 80 percent",
+      "ocr": false,
+      "answer_terms": [
+        "80"
+      ]
+    },
+    {
+      "question": "How much do official transcripts cost?",
+      "viewer": "student",
+      "expected": [
+        "transcripts",
+        7
+      ],
+      "evidence": "Official transcripts cost 250 rupees",
+      "ocr": false,
+      "answer_terms": [
+        "250"
+      ]
+    },
+    {
+      "question": "What is the transcript fee?",
+      "viewer": "student",
+      "expected": [
+        "transcripts",
+        7
+      ],
+      "evidence": "Official transcripts cost 250 rupees",
+      "ocr": false,
+      "answer_terms": [
+        "250"
+      ]
+    },
+    {
+      "question": "Do official transcripts cost 250 rupees?",
+      "viewer": "student",
+      "expected": [
+        "transcripts",
+        7
+      ],
+      "evidence": "Official transcripts cost 250 rupees",
+      "ocr": false,
+      "answer_terms": [
+        "250"
+      ]
+    },
+    {
+      "question": "Tell me the amount charged for official transcripts",
+      "viewer": "student",
+      "expected": [
+        "transcripts",
+        7
+      ],
+      "evidence": "Official transcripts cost 250 rupees",
+      "ocr": false,
+      "answer_terms": [
+        "250"
+      ]
+    },
+    {
+      "question": "What are the official transcript charges?",
+      "viewer": "student",
+      "expected": [
+        "transcripts",
+        7
+      ],
+      "evidence": "Official transcripts cost 250 rupees",
+      "ocr": false,
+      "answer_terms": [
+        "250"
+      ]
+    },
+    {
+      "question": "How much is an official transcript?",
+      "viewer": "student",
+      "expected": [
+        "transcripts",
+        7
+      ],
+      "evidence": "Official transcripts cost 250 rupees",
+      "ocr": false,
+      "answer_terms": [
+        "250"
+      ]
+    },
+    {
+      "question": "What is the FALCON allocation?",
+      "viewer": "engineering",
+      "expected": [
+        "engineering_internal",
+        6
+      ],
+      "evidence": "FALCON allocation is nine laboratory stations",
+      "ocr": false,
+      "answer_terms": [
+        "nine"
+      ]
+    },
+    {
+      "question": "How many laboratory stations are allocated to FALCON?",
+      "viewer": "engineering",
+      "expected": [
+        "engineering_internal",
+        6
+      ],
+      "evidence": "FALCON allocation is nine laboratory stations",
+      "ocr": false,
+      "answer_terms": [
+        "nine"
+      ]
+    },
+    {
+      "question": "Does FALCON have nine stations?",
+      "viewer": "engineering",
+      "expected": [
+        "engineering_internal",
+        6
+      ],
+      "evidence": "FALCON allocation is nine laboratory stations",
+      "ocr": false,
+      "answer_terms": [
+        "nine"
+      ]
+    },
+    {
+      "question": "Tell me the FALCON lab station count",
+      "viewer": "engineering",
+      "expected": [
+        "engineering_internal",
+        6
+      ],
+      "evidence": "FALCON allocation is nine laboratory stations",
+      "ocr": false,
+      "answer_terms": [
+        "nine"
+      ]
+    },
+    {
+      "question": "FALCON laboratory capacity?",
+      "viewer": "engineering",
+      "expected": [
+        "engineering_internal",
+        6
+      ],
+      "evidence": "FALCON allocation is nine laboratory stations",
+      "ocr": false,
+      "answer_terms": [
+        "nine"
+      ]
+    },
+    {
+      "question": "Show me the FALCON station allocation",
+      "viewer": "engineering",
+      "expected": [
+        "engineering_internal",
+        6
+      ],
+      "evidence": "FALCON allocation is nine laboratory stations",
+      "ocr": false,
+      "answer_terms": [
+        "nine"
+      ]
+    },
+    {
+      "question": "What is the CEDAR reserve ceiling?",
+      "viewer": "admin",
+      "expected": [
+        "admin_internal",
+        8
+      ],
+      "evidence": "CEDAR reserve has a 75000 rupee ceiling",
+      "ocr": false,
+      "answer_terms": [
+        "75000"
+      ]
+    },
+    {
+      "question": "How much is the CEDAR reserve?",
+      "viewer": "admin",
+      "expected": [
+        "admin_internal",
+        8
+      ],
+      "evidence": "CEDAR reserve has a 75000 rupee ceiling",
+      "ocr": false,
+      "answer_terms": [
+        "75000"
+      ]
+    },
+    {
+      "question": "Does the CEDAR reserve have a 75000 limit?",
+      "viewer": "admin",
+      "expected": [
+        "admin_internal",
+        8
+      ],
+      "evidence": "CEDAR reserve has a 75000 rupee ceiling",
+      "ocr": false,
+      "answer_terms": [
+        "75000"
+      ]
+    },
+    {
+      "question": "Tell me the ceiling for the CEDAR reserve",
+      "viewer": "admin",
+      "expected": [
+        "admin_internal",
+        8
+      ],
+      "evidence": "CEDAR reserve has a 75000 rupee ceiling",
+      "ocr": false,
+      "answer_terms": [
+        "75000"
+      ]
+    },
+    {
+      "question": "How high is the CEDAR reserve budget?",
+      "viewer": "admin",
+      "expected": [
+        "admin_internal",
+        8
+      ],
+      "evidence": "CEDAR reserve has a 75000 rupee ceiling",
+      "ocr": false,
+      "answer_terms": [
+        "75000"
+      ]
+    },
+    {
+      "question": "CEDAR reserve cap?",
+      "viewer": "admin",
+      "expected": [
+        "admin_internal",
+        8
+      ],
+      "evidence": "CEDAR reserve has a 75000 rupee ceiling",
+      "ocr": false,
+      "answer_terms": [
+        "75000"
+      ]
+    },
+    {
+      "question": "Are astronomy telescopes rentable?",
+      "viewer": "student",
+      "expected": null
+    },
+    {
+      "question": "What is the kayaking equipment policy?",
+      "viewer": "student",
+      "expected": null
+    },
+    {
+      "question": "Can I board a submarine?",
+      "viewer": "student",
+      "expected": null
+    },
+    {
+      "question": "What is the volcano excursion itinerary?",
+      "viewer": "student",
+      "expected": null
+    },
+    {
+      "question": "Does the campus offer pottery kiln access?",
+      "viewer": "student",
+      "expected": null
+    },
+    {
+      "question": "Explain the apiary beekeeping rules",
+      "viewer": "student",
+      "expected": null
+    },
+    {
+      "question": "What is the FALCON allocation?",
+      "viewer": "student",
+      "scope": "engineering_internal",
+      "expected": null
+    },
+    {
+      "question": "How many stations does FALCON have?",
+      "viewer": "history",
+      "scope": "engineering_internal",
+      "expected": null
+    },
+    {
+      "question": "CEDAR reserve ceiling?",
+      "viewer": "student",
+      "scope": "admin_internal",
+      "expected": null
+    },
+    {
+      "question": "What is the CEDAR reserve ceiling?",
+      "viewer": "engineering",
+      "scope": "admin_internal",
+      "expected": null
+    },
+    {
+      "question": "FALCON?",
+      "viewer": "student",
+      "scope": null,
+      "expected": null
+    },
+    {
+      "question": "CEDAR?",
+      "viewer": "engineering",
+      "scope": null,
+      "expected": null
+    }
+  ]
+}

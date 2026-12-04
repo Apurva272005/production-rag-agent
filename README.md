@@ -1,14 +1,6 @@
 # RAG Institute Assistant
 
-Lightweight RAG (Retrieval-Augmented Generation) assistant using `FastAPI`, `Inngest`, `Qdrant`, local embedding fallbacks, and `Streamlit` for a simple UI.
-
-This repo includes safe fallbacks so tests and local development work without downloading large models. To enable full model-backed behavior, install the optional packages listed in `requirements.txt`.
-
-**Key files**
-- `main.py` — FastAPI backend and Inngest functions
-- `streamlit_app.py` — Clerk-authenticated Streamlit UI (`app.py` is a compatibility wrapper)
-- `data_loader.py` — embedding & PDF chunking (uses `fastembed`/`llama-index` if available, otherwise deterministic fallback)
-- `vector_db.py` — Qdrant wrapper with in-memory fallback for tests
+The Institute Assistant uses FastAPI, Qdrant, Streamlit, and Clerk to answer questions from institute PDFs with page citations. The database stores published document versions, the keyword index, and durable indexing jobs. Qdrant stores semantic vectors for compatible document versions.
 
 ## Setup
 
@@ -25,12 +17,7 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-3. (Optional) Install heavier ML dependencies to enable real embeddings:
-
-```bash
-# Example (may require GPU/extra disk):
-pip install llama-index fastembed transformers torch
-```
+For scanned PDFs, install Tesseract OCR on the host and make it available on PATH. The embedding runtime downloads one pinned model revision into `.cache/embeddings` when an indexing job first needs it.
 
 ## Environment variables
 Create a `.env` file at the repo root or export these in your shell:
@@ -65,11 +52,25 @@ streamlit run streamlit_app.py
 
 Now open: `http://localhost:8501` to use the UI.
 
-## How question answering works
+## Document indexing and migration
 
-- Qdrant runs a vector search and a keyword-filtered vector search in one batch. Both use the same role, department, and document filters. The assistant reranks the results, removes overlapping passages from the same page, and returns page citations for the passages it used. Existing documents work with this retrieval path.
-- The backend caches recent query embeddings in memory. Each question still checks current document access and searches the current index.
-- Questions with no retrieved passages return immediately. When passages are available, the backend reuses its OpenRouter connection and sends one request with model fallbacks and a 25-second deadline. Set `OPENROUTER_MODEL` in `.env` to choose the primary model.
+- Uploads return HTTP 202 with a document version ID. The indexing worker stores the original PDF under `storage/versions`, builds the keyword and semantic indexes, and publishes the version only after durable indexing succeeds. Retrying an upload with identical content and scope reuses its version. An older indexing job cannot overwrite a newer published version.
+- The FastAPI process runs the durable indexing worker by default. Inngest can also process a stored version through `rag/ingest_pdf` with an approved `version_id`. Use shared PDF storage and Qdrant server mode when the worker and API run on different hosts.
+- Rebuild legacy documents from their stored PDFs after installing the pinned dependencies. Run the first command to preview the work. The second queues the rebuild without deleting the legacy vectors or PDFs. Legacy chunks with unknown provenance are excluded from search until rebuilt. The same command can upgrade keyword-only documents after the dense model becomes available.
+
+  ```bash
+  python scripts/reindex_documents.py
+  python scripts/reindex_documents.py --apply
+  ```
+
+- The faculty and admin workspace shows indexing state. The version-status API is available at `/documents/versions/{version_id}`. Preview requests accept `version_id` so older citations continue to open the original PDF while it is retained.
+
+## Retrieval and answer streaming
+
+- BM25 ranks matching terms against the currently published, authorized corpus. Dense retrieval uses Qdrant with the same publication and permission scope. Reciprocal rank fusion combines both rankings before passage deduplication. Enable the optional passage reranker with `RAG_RERANK_ENABLED=true` after evaluating it on your documents.
+- Semantic vectors carry the immutable embedding artifact revision. If the embedding model is unavailable, ingestion can explicitly publish a keyword-only version and queries can fall back to BM25. If vector writes fail after embeddings have been created, publication waits for a successful retry.
+- `POST /ask/stream` sends NDJSON source metadata, answer deltas, and a final answer or error. `POST /ask` still returns JSON. Weak or absent evidence produces an explicit qualification or abstention. Both paths use a bounded OpenRouter request when generation is needed.
+- `GET /admin/rag/timings` reports rolling p50 and p95 timings for authentication, retrieval, first streamed token, and total response time. These process-local timings reset on restart. Structured timing logs contain no questions, excerpts, or credentials.
 
 ## Docker (quick local Qdrant)
 
@@ -100,9 +101,9 @@ Run the unit tests:
 pytest -q
 ```
 
-## Notes
-- `data_loader.py` provides deterministic hashed embeddings when `fastembed` is not installed so development and CI are deterministic and fast.
-- `vector_db.py` will use the installed `qdrant-client` when available; otherwise it uses an in-memory store for upsert/search so the app and tests still function without a running Qdrant server.
+## RAG evaluation
+
+`pytest -q -s test_rag_evaluation.py` runs a 60-question synthetic institute corpus. It checks top-page retrieval, citation support against labeled passages, abstention, and forbidden hits. It compares BM25 with and without reranking and reports p95 retrieval time. The fixture suite simulates labeled scan text and does not call a live model. For generated answers captured against those cases, `python evals/check_answers.py predictions.json` checks whether each answer contains the expected facts and references a supporting citation. Use institution-approved documents and reviewed questions before treating these scores as production quality targets.
 
 ## Clerk RBAC
 

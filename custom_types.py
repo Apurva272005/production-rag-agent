@@ -14,6 +14,8 @@ class IngestResult(BaseModel):
     status: str
     source_id: str
     chunks_ingested: int
+    version_id: Optional[str] = None
+    indexing_mode: Optional[str] = None
     visibility: str = "public"
     department: Optional[str] = None
 
@@ -27,6 +29,7 @@ class AskRequest(BaseModel):
 class CitationItem(BaseModel):
     index: int
     source_id: str
+    version_id: Optional[str] = None
     page_number: int = 1
     ocr_used: bool = False
     text: str = ""

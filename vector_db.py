@@ -41,7 +41,7 @@ class QdrantStorage:
             if cls._instance.uses_remote:
                 cls._instance.client = QdrantClient(url=qdrant_url, api_key=qdrant_api_key, timeout=60)
             else:
-                cls._instance.client = QdrantClient(path=db_path)
+                cls._instance.client = QdrantClient(path=db_path, force_disable_check_same_thread=True)
 
             cls._instance._ensure_collection()
         return cls._instance
@@ -66,7 +66,7 @@ class QdrantStorage:
                     field_name="visibility",
                     field_schema=PayloadSchemaType.KEYWORD,
                 )
-                for field_name in ("owner_id", "department", "doc_id"):
+                for field_name in ("owner_id", "department", "doc_id", "version_id", "embedding_model"):
                     self.client.create_payload_index(
                         collection_name=COLLECTION_NAME,
                         field_name=field_name,

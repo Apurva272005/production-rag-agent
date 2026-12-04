@@ -67,10 +67,8 @@ def test_ask_calls_provider_once_and_skips_it_when_there_are_no_sources(monkeypa
     user = CurrentUser("rag_pipeline_test", "student", None, "student@example.com", {})
     monkeypatch.setitem(main.app.dependency_overrides, get_current_user, lambda: user)
     monkeypatch.setattr(main, "enforce_query_rate_limit", lambda *_: None)
-    monkeypatch.setattr(main, "embed_query", lambda _: [1.0] * EMBEDDING_DIM)
-    hits = [{"source_id": "guide", "page_number": 3, "ocr_used": True, "text": "CS214 requires MATH110."}]
-    store = SimpleNamespace(uses_remote=False, search=lambda **kwargs: {"matches": hits})
-    monkeypatch.setattr(main, "get_qdrant_storage", lambda: store)
+    hits = [{"source_id": "guide", "version_id": "guide-version", "page_number": 3, "ocr_used": True, "text": "CS214 requires MATH110."}]
+    monkeypatch.setattr(main, "retrieve", lambda *args, **kwargs: hits)
     monkeypatch.setenv("OPENROUTER_MODEL", "example/primary:free")
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     completion = AsyncMock(return_value=SimpleNamespace(

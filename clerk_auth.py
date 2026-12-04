@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from typing import Any, Callable, Optional
 
 import requests
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jose import JWTError, jwt
 from clerk_api import ClerkAPIError, ClerkConfigurationError, delete_user, get_user, update_public_metadata
@@ -306,7 +306,17 @@ def _decode_token(token: str) -> CurrentUser:
 def get_current_user(
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(_bearer),
     db: Any = Depends(get_db),
+    request: Request = None,
 ) -> CurrentUser:
+    start = time.perf_counter()
+    try:
+        return _resolve_current_user(credentials, db)
+    finally:
+        if request is not None:
+            request.state.auth_ms = (time.perf_counter() - start) * 1000
+
+
+def _resolve_current_user(credentials, db) -> CurrentUser:
     if not credentials or credentials.scheme.lower() != "bearer":
         raise _unauthorized()
     decoded = _decode_token(credentials.credentials)

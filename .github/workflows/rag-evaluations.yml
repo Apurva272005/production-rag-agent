@@ -1,0 +1,31 @@
+name: RAG evaluations
+on:
+  pull_request:
+  push:
+    branches: [main, parth]
+
+jobs:
+  evaluate:
+    runs-on: ubuntu-latest
+    env:
+      CLERK_SECRET_KEY: sk_test_ci_fixture
+      CLERK_PUBLISHABLE_KEY: pk_test_ci_fixture
+      CLERK_ISSUER: https://example.clerk.accounts.dev
+      CLERK_JWKS_URL: https://example.clerk.accounts.dev/.well-known/jwks.json
+      STUDENT_DOMAINS: charusat.edu.in
+      FACULTY_DOMAINS: charusat.ac.in
+      ADMIN_EMAILS: admin@charusat.ac.in
+      OPENROUTER_API_KEY: your_openrouter_api_key_here
+      RAG_INDEX_WORKER: "false"
+      DATABASE_URL: sqlite:///./ci-rag.db
+      QDRANT_LOCAL_PATH: ./ci-qdrant
+      HF_HUB_OFFLINE: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: python -m pip install -r requirements.txt
+      - run: python -m pytest -q -s test_rag_evaluation.py
+      - run: python -m pytest -q --ignore=test_rag_evaluation.py

@@ -1,11 +1,10 @@
 import os
 os.environ["NLTK_DISABLE_IMPORT_SECURITY"] = "1"
 import asyncio
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from html import escape
 from pathlib import Path
 from string import Template
-import shutil
 import io
 import json
 import logging
@@ -15,13 +14,13 @@ from datetime import timedelta, datetime
 from typing import Dict, Any, Optional, List
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, UploadFile, File, Form, Depends, Response, status, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.concurrency import run_in_threadpool
 from openai import APIError, APITimeoutError, AsyncOpenAI
 from sqlalchemy.orm import Session
-from sqlalchemy import func
+from sqlalchemy import func, select
 import inngest
 import inngest.fast_api
 
@@ -41,9 +40,8 @@ except Exception:
         pymupdf = None
 
 from database import get_db, SessionLocal, Base, engine, ensure_rbac_schema
-from models_db import AuditLog, DocumentRecord, QueryLog
+from models_db import AuditLog, ChunkTerm, DocumentRecord, DocumentVersion, IndexedChunk, QueryLog
 from clerk_auth import CurrentUser, get_current_user, get_current_token, record_revoked_token, require_roles
-from rbac_filters import build_access_filter
 from routers.clerk_admin_routes import router as clerk_admin_router
 from routers.clerk_webhook_routes import router as clerk_webhook_router
 from clerk_api import ClerkAPIError, ClerkConfigurationError, check_connection, list_users, revoke_session, secret_diagnostics, validate_clerk_secret
@@ -56,9 +54,8 @@ from custom_types import (
     IngestResult,
     ExportRequest,
 )
-from data_loader import embed_query, embed_texts, load_and_chunk_pdf_structured
-from rag_retrieval import query_terms, select_context
-from vector_db import get_qdrant_storage
+from rag_index import accessible_documents, process_version, queue_version, retrieve
+from rag_metrics import observe, timing_summary
 
 logger = logging.getLogger("rag_api")
 
@@ -127,7 +124,7 @@ def build_chat_messages(question: str, context_block: str) -> list[dict[str, str
 
 
 @asynccontextmanager
-async def rag_lifespan(app: FastAPI):
+async def openrouter_lifespan(app: FastAPI):
     key = os.getenv("OPENROUTER_API_KEY")
     app.state.openrouter = None
     if not key or key == "your_openrouter_api_key_here":
@@ -145,6 +142,32 @@ async def rag_lifespan(app: FastAPI):
     ) as client:
         app.state.openrouter = client
         yield
+
+
+async def index_worker():
+    while True:
+        try:
+            worked = await run_in_threadpool(process_version)
+        except Exception:
+            logger.exception("Index worker could not claim work")
+            worked = False
+        if not worked:
+            await asyncio.sleep(1)
+
+
+@asynccontextmanager
+async def rag_lifespan(app: FastAPI):
+    worker = None
+    async with openrouter_lifespan(app):
+        if os.getenv("RAG_INDEX_WORKER", "true").lower() == "true":
+            worker = asyncio.create_task(index_worker())
+        try:
+            yield
+        finally:
+            if worker:
+                worker.cancel()
+                with suppress(asyncio.CancelledError):
+                    await worker
 
 
 async def generate_answer(client: AsyncOpenAI, messages: list[dict[str, str]]) -> str:
@@ -236,153 +259,56 @@ def write_audit(db: Session, user: CurrentUser, action: str, resource_id: Option
     db.commit()
 
 
-def ingest_pdf_file(
-    pdf_path: str,
-    source_id: str,
-    visibility: str = "public",
-    uploaded_by: str = "system",
-    replace_existing: bool = True,
-    owner_id: Optional[str] = None,
-    department: Optional[str] = None,
-    db: Optional[Session] = None,
-) -> IngestResult:
-    """Ingests PDF, computes embeddings, indexes into Qdrant, records in DB, and stores file for preview."""
-    structured_chunks = load_and_chunk_pdf_structured(pdf_path)
-
-    if not structured_chunks:
-        return IngestResult(status="empty", source_id=source_id, chunks_ingested=0, visibility=visibility)
-
-    texts = [c["text"] for c in structured_chunks]
-    vectors = embed_texts(texts)
-    store = get_qdrant_storage()
-
-    if replace_existing:
-        store.delete_source(source_id)
-
-    count = store.upsert_chunks(
-        source_id=source_id,
-        chunks=structured_chunks,
-        vectors=vectors,
-        visibility=visibility,
-        owner_id=owner_id,
-        department=department,
-        doc_id=source_id,
+def ingestion_result(version: DocumentVersion) -> IngestResult:
+    return IngestResult(
+        status=version.status, source_id=version.source_id, version_id=version.id,
+        chunks_ingested=version.chunks_count, visibility=version.visibility, department=version.department,
+        indexing_mode=("hybrid" if version.embedding_model else "keyword_only") if version.status == "ready" else None,
     )
 
-    # Persist PDF file to storage directory for Phase 3 page preview
-    dest_path = os.path.join(STORAGE_DIR, f"{source_id}.pdf")
-    if os.path.abspath(pdf_path) != os.path.abspath(dest_path):
-        try:
-            shutil.copy2(pdf_path, dest_path)
-        except Exception:
-            pass
 
-    # Save / update record in Database
-    should_close_db = False
-    if db is None:
-        db = SessionLocal()
-        should_close_db = True
-
+def enqueue_document(db: Session, user: CurrentUser, source_id: str, file_name: str,
+                     content: bytes, visibility: str, department: str | None,
+                     replace_existing: bool) -> IngestResult:
+    if not source_id or len(source_id) > 255 or not content:
+        raise HTTPException(status_code=400, detail="A valid source identifier and PDF are required")
+    if not content.startswith(b"%PDF-"):
+        raise HTTPException(status_code=400, detail="The uploaded file is not a PDF")
+    department = validate_ingest_scope(user, visibility, department)
+    record = db.get(DocumentRecord, source_id, with_for_update=True)
+    if record and not document_is_manageable(user, record):
+        raise HTTPException(status_code=403, detail="You cannot replace this document")
     try:
-        doc_record = db.query(DocumentRecord).filter(DocumentRecord.source_id == source_id).first()
-        if not doc_record:
-            doc_record = DocumentRecord(
-                source_id=source_id,
-                file_name=os.path.basename(pdf_path),
-                uploaded_by=uploaded_by,
-                visibility=visibility,
-                owner_id=owner_id,
-                department=department,
-                doc_id=source_id,
-                file_path=dest_path,
-                chunks_count=count,
-            )
-            db.add(doc_record)
-        else:
-            doc_record.visibility = visibility
-            doc_record.uploaded_by = uploaded_by
-            doc_record.file_path = dest_path
-            doc_record.chunks_count = count
-            doc_record.owner_id = owner_id
-            doc_record.department = department
-            doc_record.doc_id = source_id
-            doc_record.uploaded_at = datetime.utcnow()
-        db.commit()
-    finally:
-        if should_close_db:
-            db.close()
-
-    return IngestResult(status="success", source_id=source_id, chunks_ingested=count, visibility=visibility, department=department)
+        version = queue_version(db, Path(STORAGE_DIR), source_id, file_name, content, user.id,
+                                visibility, department, user.id, replace_existing)
+    except FileExistsError:
+        raise HTTPException(status_code=409, detail="This source already has a published version")
+    write_audit(db, user, "ingest_queued", version.id)
+    return ingestion_result(version)
 
 
-# ── Inngest Client & Async Ingestion Workflow ───────────────────────────────
-try:
-    inngest_client = inngest.Inngest(app_id="rag_institute_assistant")
-except Exception:
-    class _InngestStub:
-        def create_function(self, *a, **k):
-            def _decorator(fn=None, **_kw):
-                if fn is None:
-                    return lambda f: f
-                return fn
-            return _decorator
-
-    inngest_client = _InngestStub()
+inngest_client = inngest.Inngest(app_id="rag_institute_assistant")
 
 
 @inngest_client.create_function(
     fn_id="ingest-pdf",
     trigger=inngest.TriggerEvent(event="rag/ingest_pdf"),
-    throttle=inngest.Throttle(limit=2, period=timedelta(seconds=60)),
-    rate_limit=inngest.RateLimit(limit=1, period=timedelta(hours=4), key="event.data.source_id"),
 )
 async def ingest_pdf(ctx: inngest.Context, step: inngest.Step) -> Dict[str, Any]:
-    pdf_path = ctx.event.data.get("pdf_path")
-    source_id = ctx.event.data.get("source_id")
-    visibility = ctx.event.data.get("visibility", "public")
-    owner_id = ctx.event.data.get("user_id")
-    role = ctx.event.data.get("role", "student")
-    department = ctx.event.data.get("department")
+    version_id = ctx.event.data.get("version_id")
+    if not version_id:
+        raise ValueError("An approved document version ID is required")
+    def index_approved_version():
+        process_version(version_id)
+        with SessionLocal() as db:
+            version = db.get(DocumentVersion, version_id)
+            if version is None:
+                raise ValueError("Unknown approved document version")
+            if version.status in {"queued", "indexing"}:
+                raise RuntimeError("Document indexing is still pending")
+            return {"version_id": version_id, "status": version.status}
 
-    if not pdf_path or not source_id:
-        raise ValueError("Missing pdf_path or source_id in event data")
-    if role not in {"admin", "faculty"}:
-        raise ValueError("Ingestion event is not authorized")
-    if role == "faculty" and visibility == "admin":
-        raise ValueError("Faculty cannot ingest admin-only documents")
-
-    if not os.path.exists(pdf_path):
-        return {
-            "status": "completed_via_direct_upload",
-            "source_id": source_id,
-            "message": f"File {pdf_path} was already processed.",
-        }
-
-    replace_existing = ctx.event.data.get("replace_existing", True)
-
-    chunks = await step.run("extract-chunks", lambda: load_and_chunk_pdf_structured(pdf_path))
-    if not chunks:
-        return IngestResult(status="empty", source_id=source_id, chunks_ingested=0, visibility=visibility).model_dump()
-
-    texts = [c["text"] for c in chunks]
-    vectors = await step.run("embed-chunks", lambda: embed_texts(texts))
-
-    def _store():
-        store = get_qdrant_storage()
-        if replace_existing:
-            store.delete_source(source_id)
-        return store.upsert_chunks(
-            source_id,
-            chunks,
-            vectors,
-            visibility=visibility,
-            owner_id=owner_id,
-            department=department,
-            doc_id=source_id,
-        )
-
-    count = await step.run("store-qdrant", _store)
-    return IngestResult(status="success", source_id=source_id, chunks_ingested=count, visibility=visibility).model_dump()
+    return await step.run("index-approved-version", index_approved_version)
 
 
 # ── FastAPI Backend Server ──────────────────────────────────────────────────
@@ -535,14 +461,9 @@ async def clerk_me(
 
 
 def list_accessible_sources(current_user: CurrentUser, db: Session) -> list[str]:
-    store = get_qdrant_storage()
-    access_filter = build_access_filter(current_user)
-    qdrant_sources = store.list_sources(access_filter=access_filter)
-    db_sources = []
-    for document in db.query(DocumentRecord).all():
-        if document_is_accessible(current_user, document):
-            db_sources.append(document.source_id)
-    return sorted(set(qdrant_sources + db_sources))
+    return [source_id for (source_id,) in db.query(DocumentRecord.source_id).filter(
+        accessible_documents(current_user), DocumentRecord.active_version_id.is_not(None),
+    ).order_by(DocumentRecord.source_id).all()]
 
 
 @app.get("/sources")
@@ -553,35 +474,21 @@ async def sources(
     return {"sources": list_accessible_sources(current_user, db)}
 
 
-@app.post("/ingest", response_model=IngestResult)
+@app.post("/ingest", response_model=IngestResult, status_code=202)
 async def ingest(
     req: IngestPDFData,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(require_roles("admin", "faculty")),
 ) -> IngestResult:
-    try:
-        department = validate_ingest_scope(current_user, req.visibility, req.department)
-        result = ingest_pdf_file(
-            pdf_path=req.pdf_path,
-            source_id=req.source_id,
-            visibility=req.visibility,
-            uploaded_by=current_user.id,
-            replace_existing=req.replace_existing,
-            owner_id=current_user.id,
-            department=department,
-            db=db,
-        )
-        write_audit(db, current_user, "ingest", req.source_id, f"visibility={req.visibility}; department={department}")
-        return result
-    except FileNotFoundError as err:
-        raise HTTPException(status_code=404, detail=str(err))
-    except HTTPException:
-        raise
-    except Exception as err:
-        raise HTTPException(status_code=500, detail=f"PDF ingestion failed: {err}")
+    path = Path(req.pdf_path).resolve()
+    storage = Path(STORAGE_DIR).resolve()
+    if storage not in path.parents or storage / "versions" in path.parents or not path.is_file():
+        raise HTTPException(status_code=400, detail="Use a PDF staged inside the configured storage directory")
+    return enqueue_document(db, current_user, req.source_id, path.name, path.read_bytes(),
+                            req.visibility, req.department, req.replace_existing)
 
 
-@app.post("/upload", response_model=IngestResult)
+@app.post("/upload", response_model=IngestResult, status_code=202)
 async def upload_file(
     file: UploadFile = File(...),
     source_id: Optional[str] = Form(None),
@@ -591,77 +498,45 @@ async def upload_file(
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(require_roles("admin", "faculty")),
 ) -> IngestResult:
-    target_source = source_id or os.path.splitext(file.filename)[0]
-    target_source = "".join(c if (c.isalnum() or c in "_-") else "_" for c in target_source)
-    storage_path = os.path.join(STORAGE_DIR, f"{target_source}.pdf")
-
-    try:
-        department = validate_ingest_scope(current_user, visibility, department)
-        content = await file.read()
-        with open(storage_path, "wb") as f:
-            f.write(content)
-
-        result = ingest_pdf_file(
-            pdf_path=storage_path,
-            source_id=target_source,
-            visibility=visibility,
-            uploaded_by=current_user.id,
-            replace_existing=replace_existing,
-            owner_id=current_user.id,
-            department=department,
-            db=db,
-        )
-        write_audit(db, current_user, "ingest", target_source, f"visibility={visibility}; department={department}")
-        return result
-    except HTTPException:
-        raise
-    except Exception as err:
-        raise HTTPException(status_code=500, detail=f"File upload failed: {err}")
+    return enqueue_upload(db, current_user, file.filename or "document.pdf", await file.read(),
+                          source_id, visibility, department, replace_existing)
 
 
-@app.post("/upload-batch")
+def enqueue_upload(db, user, filename, content, source_id, visibility, department, replace):
+    hint = source_id or Path(filename).stem
+    source = "".join(char if char.isalnum() or char in "_-" else "_" for char in hint)
+    return enqueue_document(db, user, source, filename, content, visibility, department, replace)
+
+
+@app.post("/upload-batch", status_code=202)
 async def upload_multiple_files(
     files: List[UploadFile] = File(...),
     visibility: str = Form("public"),
-    replace_existing: bool = Form(True),
     department: Optional[str] = Form(None),
+    replace_existing: bool = Form(True),
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(require_roles("admin", "faculty")),
 ) -> Dict[str, Any]:
     results = []
-    total_chunks = 0
     for file in files:
-        raw_name = os.path.splitext(file.filename)[0]
-        target_source = "".join(c if (c.isalnum() or c in "_-") else "_" for c in raw_name)
-        storage_path = os.path.join(STORAGE_DIR, f"{target_source}.pdf")
         try:
-            department = validate_ingest_scope(current_user, visibility, department)
-            content = await file.read()
-            with open(storage_path, "wb") as f:
-                f.write(content)
+            result = enqueue_upload(db, current_user, file.filename or "document.pdf", await file.read(),
+                                    None, visibility, department, replace_existing)
+            results.append(result.model_dump())
+        except HTTPException as exc:
+            results.append({"status": "failed", "source_id": file.filename, "error": exc.detail})
+    return {"status": "accepted", "details": results}
 
-            res = ingest_pdf_file(
-                pdf_path=storage_path,
-                source_id=target_source,
-                visibility=visibility,
-                uploaded_by=current_user.id,
-                replace_existing=replace_existing,
-                owner_id=current_user.id,
-                department=department,
-                db=db,
-            )
-            write_audit(db, current_user, "ingest", target_source, f"visibility={visibility}; department={department}")
-            results.append(res.model_dump())
-            total_chunks += res.chunks_ingested
-        except Exception as err:
-            results.append({"status": "failed", "source_id": file.filename, "error": str(err), "chunks_ingested": 0})
 
-    return {
-        "status": "completed",
-        "total_files": len(files),
-        "total_chunks_ingested": total_chunks,
-        "details": results,
-    }
+@app.get("/documents/versions/{version_id}")
+async def document_version_status(version_id: str, db: Session = Depends(get_db),
+                                  current_user: CurrentUser = Depends(get_current_user)):
+    version = db.get(DocumentVersion, version_id)
+    if not version or version.status == "deleted" or (
+        current_user.role != "admin" and current_user.id != version.uploaded_by
+    ):
+        raise HTTPException(status_code=404, detail="Document version not found")
+    return {**ingestion_result(version).model_dump(), "error": version.error}
 
 
 @app.delete("/documents/{source_id}")
@@ -670,109 +545,163 @@ async def delete_document(
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(require_roles("admin", "faculty")),
 ):
-    document = db.query(DocumentRecord).filter(DocumentRecord.source_id == source_id).first()
+    document = db.get(DocumentRecord, source_id, with_for_update=True)
     if not document:
         raise HTTPException(status_code=404, detail="Document not found")
     if not document_is_manageable(current_user, document):
         raise HTTPException(status_code=403, detail="You can only delete documents within your ownership or department scope")
-    get_qdrant_storage().delete_source(source_id)
-    if document.file_path and os.path.exists(document.file_path):
-        os.unlink(document.file_path)
+    versions = db.query(DocumentVersion).filter_by(source_id=source_id).all()
+    paths = {version.file_path for version in versions}
+    if document.file_path:
+        paths.add(document.file_path)
+    for version in versions:
+        version.status = "deleted"
+        ids = select(IndexedChunk.id).where(IndexedChunk.version_id == version.id)
+        db.query(ChunkTerm).filter(ChunkTerm.chunk_id.in_(ids)).delete(synchronize_session=False)
+        db.query(IndexedChunk).filter_by(version_id=version.id).delete(synchronize_session=False)
     db.delete(document)
     db.commit()
+    for filename in paths:
+        try:
+            path = Path(filename).resolve()
+            if Path(STORAGE_DIR).resolve() in path.parents:
+                path.unlink(missing_ok=True)
+        except OSError:
+            logger.warning("Could not remove an already unpublished PDF")
     write_audit(db, current_user, "delete", source_id)
     return {"status": "deleted", "source_id": source_id}
 
 
-@app.post("/ask", response_model=AskResponse)
-async def ask(
-    req: AskRequest,
-    request: Request,
-    db: Session = Depends(get_db),
-    current_user: CurrentUser = Depends(get_current_user),
-) -> AskResponse:
+@app.middleware("http")
+async def stamp_rag_start(request: Request, call_next):
+    request.state.rag_started = time.perf_counter()
+    return await call_next(request)
+
+
+async def prepare_answer(req: AskRequest, db: Session, user: CurrentUser):
     question = req.question.strip()
     if not question:
         raise HTTPException(status_code=400, detail="Enter a question before searching.")
-    enforce_query_rate_limit(db, current_user)
-
-    source_id = (req.source_id or "").strip()
-    if not source_id or source_id == "All documents":
-        source_id = None
-    else:
-        doc_record = db.query(DocumentRecord).filter(DocumentRecord.source_id == source_id).first()
-        if doc_record and not document_is_accessible(current_user, doc_record):
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail=f"Access forbidden: Document '{source_id}' is outside your role or department scope.",
-            )
-
-    retrieval_start = time.perf_counter()
-    terms = query_terms(question)
-    query_vector = await run_in_threadpool(embed_query, question)
-    store = get_qdrant_storage()
-    search_args = dict(
-        query_vector=query_vector,
-        top_k=min(40, max(12, req.top_k * 3)),
-        source_id=source_id,
-        access_filter=build_access_filter(current_user),
-        keywords=terms,
+    enforce_query_rate_limit(db, user)
+    source = (req.source_id or "").strip()
+    source = source if source and source != "All documents" else None
+    record = db.get(DocumentRecord, source) if source else None
+    if record and not document_is_accessible(user, record):
+        raise HTTPException(status_code=403, detail="Access forbidden for this document.")
+    start = time.perf_counter()
+    matches = await run_in_threadpool(
+        retrieve, question, source, req.top_k, user,
+        rerank=os.getenv("RAG_RERANK_ENABLED", "false").lower() == "true",
     )
-    if store.uses_remote:
-        found = await run_in_threadpool(store.search, **search_args)
-    else:
-        found = store.search(**search_args)
-    matches = select_context(found["matches"], terms, req.top_k)
-    retrieval_ms = round((time.perf_counter() - retrieval_start) * 1000)
+    retrieval_ms = (time.perf_counter() - start) * 1000
     citations = [
-        CitationItem(
-            index=index,
-            source_id=match["source_id"],
-            page_number=match["page_number"],
-            ocr_used=match["ocr_used"],
-            text=match["text"][:350],
-        )
-        for index, match in enumerate(matches, start=1)
+        CitationItem(index=index, source_id=match["source_id"], version_id=match["version_id"],
+                     page_number=match["page_number"], ocr_used=match["ocr_used"], text=match["text"][:350])
+        for index, match in enumerate(matches, 1)
     ]
-
     try:
-        db.add(QueryLog(
-            user_id=current_user.id,
-            user_role=current_user.role,
-            question=question,
-            source_id=source_id,
-            num_contexts=len(citations),
-        ))
+        db.add(QueryLog(user_id=user.id, user_role=user.role, question=question,
+                        source_id=source, num_contexts=len(citations)))
         db.commit()
     except Exception:
         db.rollback()
         logger.warning("Could not record RAG query", exc_info=True)
+    return matches, AskResponse(answer="", sources=list(dict.fromkeys(c.source_id for c in citations)),
+                                num_contexts=len(citations), citations=citations), retrieval_ms
 
-    if not citations:
-        logger.info("RAG retrieval finished in %d ms with no excerpts", retrieval_ms)
-        return AskResponse(
-            answer="I couldn’t find supporting passages in the documents you can access. "
-                   "Try a more specific question or select another document.",
-            sources=[], num_contexts=0, citations=[],
-        )
 
+NO_EVIDENCE = "I couldn’t verify an answer in the documents you can access. Try a more specific question or another source."
+
+
+@app.post("/ask", response_model=AskResponse)
+async def ask(req: AskRequest, request: Request, db: Session = Depends(get_db),
+              current_user: CurrentUser = Depends(get_current_user)) -> AskResponse:
+    start = request.state.rag_started
+    auth_ms = getattr(request.state, "auth_ms", (time.perf_counter() - start) * 1000)
+    matches, result, retrieval_ms = await prepare_answer(req, db, current_user)
+    try:
+        if not matches:
+            result.answer = NO_EVIDENCE
+            return result
+        client = getattr(request.app.state, "openrouter", None)
+        if client is None:
+            raise HTTPException(status_code=503, detail="Answer generation is unavailable")
+        result.answer = await generate_answer(client, build_chat_messages(req.question, build_context_block(matches)))
+        return result
+    finally:
+        observe(auth=auth_ms, retrieval=retrieval_ms, total=(time.perf_counter() - start) * 1000)
+
+
+def encode_event(event: str, **data) -> str:
+    return json.dumps({"event": event, **data}, ensure_ascii=False) + "\n"
+
+
+async def answer_events(client, messages, result, start, auth_ms, retrieval_ms):
+    first_token_ms = None
+    stream = None
+    try:
+        yield encode_event("sources", **result.model_dump(exclude={"answer"}))
+        if not result.citations:
+            yield encode_event("done", answer=NO_EVIDENCE)
+            return
+        models = get_openrouter_models()[:3]
+        deadline = time.perf_counter() + 25
+
+        async def before_deadline(awaitable):
+            return await asyncio.wait_for(awaitable, timeout=max(0, deadline - time.perf_counter()))
+
+        stream = await before_deadline(client.chat.completions.create(
+            model=models[0], extra_body={"models": models}, max_tokens=1200, temperature=.2,
+            messages=messages, stream=True,
+        ))
+        pieces = []
+        iterator = aiter(stream)
+        while True:
+            try:
+                chunk = await before_deadline(anext(iterator))
+            except StopAsyncIteration:
+                break
+            if not chunk.choices or not chunk.choices[0].delta.content:
+                continue
+            text = chunk.choices[0].delta.content
+            if first_token_ms is None:
+                first_token_ms = (time.perf_counter() - start) * 1000
+            pieces.append(text)
+            yield encode_event("delta", text=text)
+        if not pieces:
+            yield encode_event("error", message="The answer model returned no usable response.")
+        else:
+            yield encode_event("done", answer="".join(pieces).strip())
+    except (asyncio.TimeoutError, APIError):
+        yield encode_event("error", message="Answer generation did not complete. Try again shortly.")
+    finally:
+        if stream is not None:
+            with suppress(Exception):
+                await stream.close()
+        observe(auth=auth_ms, retrieval=retrieval_ms, first_token=first_token_ms,
+                total=(time.perf_counter() - start) * 1000)
+
+
+@app.post("/ask/stream")
+async def ask_stream(req: AskRequest, request: Request, db: Session = Depends(get_db),
+                     current_user: CurrentUser = Depends(get_current_user)):
+    start = request.state.rag_started
+    auth_ms = getattr(request.state, "auth_ms", (time.perf_counter() - start) * 1000)
+    matches, result, retrieval_ms = await prepare_answer(req, db, current_user)
     client = getattr(request.app.state, "openrouter", None)
-    if client is None:
-        raise HTTPException(
-            status_code=500,
-            detail="OPENROUTER_API_KEY environment variable is missing or unconfigured in .env",
-        )
-    generation_start = time.perf_counter()
-    answer = await generate_answer(client, build_chat_messages(question, build_context_block(matches)))
-    logger.info("RAG retrieval=%d ms generation=%d ms excerpts=%d",
-                retrieval_ms, round((time.perf_counter() - generation_start) * 1000), len(citations))
-
-    return AskResponse(
-        answer=answer,
-        sources=list(dict.fromkeys(citation.source_id for citation in citations)),
-        num_contexts=len(citations),
-        citations=citations,
+    if matches and client is None:
+        observe(auth=auth_ms, retrieval=retrieval_ms, total=(time.perf_counter() - start) * 1000)
+        raise HTTPException(status_code=503, detail="Answer generation is unavailable")
+    messages = build_chat_messages(req.question, build_context_block(matches))
+    return StreamingResponse(
+        answer_events(client, messages, result, start, auth_ms, retrieval_ms),
+        media_type="application/x-ndjson", headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
     )
+
+
+@app.get("/admin/rag/timings")
+async def rag_timings(current_user: CurrentUser = Depends(require_roles("admin"))):
+    return timing_summary()
 
 
 # ── Phase 3: Source Document Page Preview ───────────────────────────────────
@@ -780,6 +709,7 @@ async def ask(
 async def preview_page(
     source_id: str,
     page_number: int,
+    version_id: Optional[str] = None,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_current_user),
 ):
@@ -793,9 +723,17 @@ async def preview_page(
             detail="Access forbidden: document is outside your role or department scope",
         )
 
-    pdf_path = os.path.join(STORAGE_DIR, f"{source_id}.pdf")
-    if not os.path.exists(pdf_path):
-        raise HTTPException(status_code=404, detail=f"Source PDF file '{source_id}.pdf' not found in storage.")
+    if doc_record is None:
+        raise HTTPException(status_code=404, detail="Document not found")
+    version = db.get(DocumentVersion, version_id) if version_id else None
+    if version_id:
+        if version is None or version.source_id != source_id or version.status != "ready":
+            raise HTTPException(status_code=404, detail="Document version not found")
+        if not document_is_accessible(current_user, version):
+            raise HTTPException(status_code=403, detail="This version is outside your access scope")
+    pdf_path = version.file_path if version else doc_record.file_path
+    if not pdf_path or not os.path.isfile(pdf_path):
+        raise HTTPException(status_code=404, detail="Source PDF not found in storage")
 
     if pymupdf is None:
         raise HTTPException(status_code=500, detail="PyMuPDF is not available on server for image rendering.")
@@ -879,7 +817,7 @@ async def export_answer_pdf(
 
     # Question Box
     story.append(Paragraph("<b>Question:</b>", h2_style))
-    story.append(Paragraph(req.question.replace("\n", "<br/>"), body_style))
+    story.append(Paragraph(escape(req.question).replace("\n", "<br/>"), body_style))
     story.append(Spacer(1, 10))
 
     # Answer Box
@@ -900,8 +838,10 @@ async def export_answer_pdf(
             ]
         ]
         for idx, cite in enumerate(req.citations, start=1):
-            source = str(cite.get("source_id", "N/A"))
-            page_str = f"Page {cite.get('page_number', 1)}"
+            source = escape(str(cite.get("source_id", "N/A")))
+            if cite.get("version_id"):
+                source += f"<br/><font size='8'>Version {escape(str(cite['version_id']))}</font>"
+            page_str = f"Page {escape(str(cite.get('page_number', 1)))}"
             ocr_str = "OCR Extracted" if cite.get("ocr_used") else "Native Text"
             table_rows.append([
                 Paragraph(str(idx), body_style),

@@ -169,7 +169,6 @@ def test_access_filter_is_role_scoped():
 
 
 def test_student_cannot_surface_faculty_or_admin_chunks(tmp_path):
-    from data_loader import embed_texts
     from vector_db import QdrantStorage
 
     old_url = os.environ.pop("QDRANT_URL", None)
@@ -182,7 +181,7 @@ def test_student_cannot_surface_faculty_or_admin_chunks(tmp_path):
             {"text": "Faculty exam answer key", "page_number": 1},
             {"text": "Admin security secret", "page_number": 1},
         ]
-        vectors = embed_texts([item["text"] for item in texts])
+        vectors = [[1.0] + [0.0] * 383 for _ in texts]
         storage.upsert_chunks("public_doc", [texts[0]], [vectors[0]], visibility="public")
         storage.upsert_chunks("faculty_doc", [texts[1]], [vectors[1]], visibility="faculty", owner_id="faculty_1", department="cs")
         storage.upsert_chunks("admin_doc", [texts[2]], [vectors[2]], visibility="admin")

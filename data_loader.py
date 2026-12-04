@@ -1,7 +1,7 @@
 import os
-os.environ["NLTK_DISABLE_IMPORT_SECURITY"] = "1"
-import hashlib
+from pathlib import Path
 from functools import lru_cache
+from importlib.metadata import version
 from threading import Lock
 from time import monotonic
 from typing import List, Dict, Any, Optional
@@ -25,86 +25,74 @@ except Exception:
     _HAS_PYTESSERACT = False
 
 try:
-    from llama_index.core import SimpleDirectoryReader
-    from llama_index.core.node_parser import SentenceSplitter
-    _HAS_LLAMA_INDEX = True
-except Exception:
-    _HAS_LLAMA_INDEX = False
-
-try:
     from fastembed import TextEmbedding
     _HAS_FASTEMBED = True
 except Exception:
     _HAS_FASTEMBED = False
 
-_embedding_model: Optional[object] = None
+EMBEDDING_NAME = "BAAI/bge-small-en-v1.5"
+FASTEMBED_VERSION = "0.8.0"
+EMBEDDING_REPOSITORY = "Qdrant/bge-small-en-v1.5-onnx-Q"
+EMBEDDING_REVISION = "aa8f8b060edb00e03bfdd08813a2949946c8ba55"
+EMBEDDING_VERSION = f"{EMBEDDING_NAME}@{EMBEDDING_REVISION}:fastembed-{FASTEMBED_VERSION}"
+_embedding_model = None
 _model_init_lock = Lock()
 _model_retry_at = 0.0
 
 
-def get_embedding_model() -> Optional[object]:
-    """Lazy initializer for local embedding model. Falls back to None on failure."""
+class EmbeddingUnavailable(RuntimeError):
+    pass
+
+
+def get_embedding_model(*, allow_download: bool = True):
     global _embedding_model, _model_retry_at
-    if _embedding_model is None and _HAS_FASTEMBED:
-        with _model_init_lock:
-            if _embedding_model is None and monotonic() >= _model_retry_at:
-                try:
-                    _embedding_model = TextEmbedding(model_name="BAAI/bge-small-en-v1.5")
-                except Exception:
-                    _model_retry_at = monotonic() + 60
-    return _embedding_model
+    if _embedding_model is not None:
+        return _embedding_model
+    if not _HAS_FASTEMBED or monotonic() < _model_retry_at or not _model_init_lock.acquire(blocking=False):
+        raise EmbeddingUnavailable("Pinned semantic model is unavailable")
+    try:
+        from huggingface_hub import snapshot_download
+
+        if version("fastembed") != FASTEMBED_VERSION:
+            raise ValueError("Unexpected FastEmbed version")
+        path = snapshot_download(
+            repo_id=EMBEDDING_REPOSITORY, revision=EMBEDDING_REVISION, token=False,
+            local_files_only=not allow_download,
+            cache_dir=Path(__file__).resolve().parent / ".cache" / "embeddings",
+            allow_patterns=["*.json", "vocab.txt", "model_optimized.onnx"],
+            etag_timeout=5,
+        )
+        _embedding_model = TextEmbedding(model_name=EMBEDDING_NAME, specific_model_path=path, local_files_only=True)
+        return _embedding_model
+    except Exception as exc:
+        if allow_download:
+            _model_retry_at = monotonic() + 60
+        raise EmbeddingUnavailable("Could not load pinned semantic model") from exc
+    finally:
+        _model_init_lock.release()
 
 
-def _deterministic_hash_vector(text: str, dim: int = 384) -> List[float]:
-    """Create a deterministic pseudo-embedding from a SHA256 hash."""
-    h = hashlib.sha256(text.encode("utf-8", "ignore")).digest()
-    vals = []
-    i = 0
-    while len(vals) < dim:
-        chunk = hashlib.sha256(h + i.to_bytes(2, "big")).digest()
-        for b in chunk:
-            if len(vals) >= dim:
-                break
-            vals.append((b / 255.0) * 2.0 - 1.0)
-        i += 1
-    return vals[:dim]
-
-
-def embed_texts(texts: List[str]) -> List[List[float]]:
-    """Generate 384-dimensional vector embeddings for input texts."""
+def embed_texts(texts: List[str], *, allow_download: bool = True) -> List[List[float]]:
     if not texts:
         return []
-
-    model = get_embedding_model()
-    if model is not None:
-        try:
-            embeddings = list(model.embed(texts, batch_size=256))
-            return [e.tolist() for e in embeddings]
-        except Exception:
-            pass
-
-    return [_deterministic_hash_vector(t, dim=384) for t in texts]
+    try:
+        model = get_embedding_model(allow_download=allow_download)
+        vectors = [vector.tolist() for vector in model.embed(texts, batch_size=64)]
+        if len(vectors) != len(texts) or any(len(vector) != 384 for vector in vectors):
+            raise ValueError("Unexpected embedding shape")
+        return vectors
+    except Exception as exc:
+        raise EmbeddingUnavailable("Pinned semantic model could not embed the inputs") from exc
 
 
-def _encode_query(question: str) -> tuple[float, ...]:
-    model = get_embedding_model()
-    if model is None:
-        return tuple(_deterministic_hash_vector(question))
-    return tuple(next(iter(model.embed([question], batch_size=1))).tolist())
-
-
-_cached_query_embedding = lru_cache(maxsize=256)(_encode_query)
+@lru_cache(maxsize=256)
+def _cached_query(question: str) -> tuple[float, ...]:
+    return tuple(embed_texts([question], allow_download=False)[0])
 
 
 def embed_query(question: str) -> List[float]:
-    # When FastEmbed is installed, let an unavailable model retry on the next request.
-    if _HAS_FASTEMBED and get_embedding_model() is None:
-        return _deterministic_hash_vector(question)
-    try:
-        encode = _cached_query_embedding if len(question) <= 4096 else _encode_query
-        return list(encode(question))
-    except Exception:
-        return _deterministic_hash_vector(question)
+    return (list(_cached_query(question)) if len(question) <= 4096
+            else embed_texts([question], allow_download=False)[0])
 
 
 def _try_ocr_page_image(pil_img: Image.Image) -> str:
@@ -126,6 +114,8 @@ def load_and_chunk_pdf_structured(
     """Load PDF and split into structured chunks with page numbers and OCR tagging."""
     if not os.path.exists(pdf_path):
         raise FileNotFoundError(f"PDF file not found at path: {pdf_path}")
+    if not 0 <= chunk_overlap < chunk_size:
+        raise ValueError("Chunk overlap must be smaller than the chunk size")
 
     chunks_data: List[Dict[str, Any]] = []
 
@@ -175,7 +165,7 @@ def load_and_chunk_pdf_structured(
             if chunks_data:
                 return chunks_data
         except Exception:
-            pass
+            chunks_data.clear()
 
     # 2. PyPDF fallback
     try:

@@ -14,6 +14,7 @@ qdrant_db/
 test_qdrant_db/
 rag_assistant.db
 storage/*.pdf
+storage/versions/
 .cache/
 
 # IDE & OS

@@ -31,6 +31,7 @@ SESSION_STATE_DEFAULTS = {
     "auth_action": None,
     "active_view": "Ask",
     "chat_history": [],
+    "indexing_jobs": {},
 }
 AUTH_STATE_KEYS = ("token", "user", "user_email", "user_role", "user_department", "error_message", "auth_action")
 
@@ -54,6 +55,7 @@ def clear_auth_state() -> None:
     for key in AUTH_STATE_KEYS:
         st.session_state[key] = SESSION_STATE_DEFAULTS[key]
     st.session_state["chat_history"] = []
+    st.session_state["indexing_jobs"] = {}
     st.query_params.clear()
 
 
@@ -215,9 +217,11 @@ def documents_view() -> None:
                 with st.status("Processing document...", expanded=False) as status_box:
                     try:
                         response = requests.post(f"{FASTAPI_BASE_URL}/upload", files={"file": (uploaded.name, uploaded.getvalue(), "application/pdf")}, data={"source_id": source_id, "visibility": visibility, "department": department, "replace_existing": "true"}, headers=get_auth_headers(), timeout=600)
-                        if response.status_code == 200:
-                            status_box.update(label="Document ready", state="complete")
-                            st.toast("Document ingested successfully", icon="✅")
+                        if response.status_code in {200, 202}:
+                            result = response.json()
+                            track_indexing_jobs([result])
+                            status_box.update(label="Upload accepted", state="complete")
+                            st.toast("Document submitted for indexing")
                         else:
                             status_box.update(label="Ingestion failed", state="error")
                             st.error(response.text)
@@ -230,15 +234,19 @@ def documents_view() -> None:
                 progress = st.progress(0, text="Preparing batch...")
                 try:
                     response = requests.post(f"{FASTAPI_BASE_URL}/upload-batch", files=[("files", (file.name, file.getvalue(), "application/pdf")) for file in uploaded_files], data={"visibility": visibility, "department": department, "replace_existing": "true"}, headers=get_auth_headers(), timeout=900)
-                    progress.progress(1.0, text="Batch complete")
-                    if response.status_code == 200:
-                        st.toast("Batch ingestion complete", icon="✅")
-                        st.json(response.json().get("details", []))
+                    progress.empty()
+                    if response.status_code in {200, 202}:
+                        results = response.json().get("details", [])
+                        track_indexing_jobs(results)
+                        for result in results:
+                            if result.get("error"):
+                                st.error(f"{result.get('source_id')}: {result['error']}")
                     else:
                         st.error(response.text)
                 except requests.RequestException as exc:
                     progress.empty()
                     st.error(f"Batch upload failed: {exc}")
+    show_indexing_jobs()
     with st.container(border=True, key="document_library"):
         st.subheader("Available documents")
         sources = request_sources()[1:]
@@ -255,6 +263,45 @@ def documents_view() -> None:
                     st.error(response.text)
         else:
             st.markdown('<div class="empty-state">No documents are visible to your role yet.</div>', unsafe_allow_html=True)
+
+
+def track_indexing_jobs(results):
+    jobs = st.session_state["indexing_jobs"]
+    for result in results:
+        if result.get("version_id"):
+            jobs[result["version_id"]] = result
+
+
+@st.fragment(run_every=3)
+def show_indexing_jobs():
+    jobs = st.session_state["indexing_jobs"]
+    if not jobs:
+        return
+    with st.container(border=True):
+        st.subheader("Indexing activity")
+        for version_id, current in list(jobs.items()):
+            if current["status"] in {"queued", "indexing"}:
+                try:
+                    response = requests.get(f"{FASTAPI_BASE_URL}/documents/versions/{version_id}",
+                                            headers=get_auth_headers(), timeout=8)
+                    if response.status_code == 200:
+                        jobs[version_id] = response.json()
+                        if jobs[version_id]["status"] == "ready":
+                            st.rerun()
+                    elif response.status_code == 404:
+                        jobs.pop(version_id, None)
+                        continue
+                    else:
+                        handle_workspace_auth_failure(response)
+                except requests.RequestException:
+                    pass
+            result = jobs[version_id]
+            status = result["status"].capitalize()
+            if result.get("indexing_mode") == "keyword_only":
+                status += " · Keyword search"
+            st.write(f"{result['source_id']} · {status}")
+            if result.get("error"):
+                st.caption(result["error"])
 
 
 SUGGESTIONS = (
@@ -339,29 +386,49 @@ def submit_question(question: str, selected_source: str, top_k: int) -> dict | N
     with st.chat_message("user"):
         st.markdown(question)
     pending = st.empty()
-    with pending.status("Searching documents…", expanded=False) as status:
-        try:
-            response = requests.post(
-                f"{FASTAPI_BASE_URL}/ask",
-                json={"question": question, "top_k": top_k, "source_id": source_id},
-                headers=get_auth_headers(), timeout=90,
-            )
+    pending.info("Searching documents…")
+    answer_slot = st.empty()
+    state = {"citations": [], "answer": None, "error": None}
+
+    def chunks(response):
+        for line in response.iter_lines(chunk_size=64, decode_unicode=True):
+            if not line:
+                continue
+            event = json.loads(line)
+            if event["event"] == "sources":
+                state["citations"] = event["citations"]
+                pending.info("Generating answer…")
+            elif event["event"] == "delta":
+                pending.empty()
+                yield event["text"]
+            elif event["event"] == "done":
+                state["answer"] = event["answer"]
+                return
+            elif event["event"] == "error":
+                state["error"] = event["message"]
+                return
+
+    try:
+        with requests.post(f"{FASTAPI_BASE_URL}/ask/stream",
+                           json={"question": question, "top_k": top_k, "source_id": source_id},
+                           headers=get_auth_headers(), timeout=(8, 90), stream=True) as response:
             if response.status_code != 200:
                 handle_workspace_auth_failure(response)
-                status.update(label="Could not generate an answer", state="error", expanded=True)
                 message, _ = parse_detail(response)
-                st.error(message or "Answer generation failed. Try again shortly.")
+                pending.error(message or "Answer generation failed. Try again shortly.")
                 return None
-            data = response.json()
-        except requests.RequestException:
-            status.update(label="Backend unavailable", state="error", expanded=True)
-            st.error("The backend did not respond. Try again shortly.")
-            return None
+            response.encoding = "utf-8"
+            with answer_slot.chat_message("assistant"):
+                st.write_stream(chunks(response))
+    except (requests.RequestException, ValueError):
+        state["error"] = "The answer connection was interrupted. Try again shortly."
+    answer_slot.empty()
+    if state["answer"] is None:
+        pending.error(state["error"] or "The answer stream ended early. Try again shortly.")
+        return None
     pending.empty()
-    return {
-        "role": "assistant", "content": data.get("answer", ""), "citations": data.get("citations", []),
-        "question": question, "source_id": source_id,
-    }
+    return {"role": "assistant", "content": state["answer"], "citations": state["citations"],
+            "question": question, "source_id": source_id}
 
 
 def render_message(index: int, message: dict) -> None:
@@ -388,6 +455,7 @@ def render_message(index: int, message: dict) -> None:
                         preview = requests.get(
                             f"{FASTAPI_BASE_URL}/preview/{quote(str(source), safe='')}/{page}",
                             headers=get_auth_headers(), timeout=20,
+                            params={"version_id": cite["version_id"]} if cite.get("version_id") else None,
                         )
                         if preview.status_code == 200:
                             st.image(preview.content, caption=f"{source} · page {page}", width="stretch")

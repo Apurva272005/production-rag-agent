@@ -12,10 +12,16 @@ _STOP_WORDS = set(
 CONTEXT_CHAR_LIMIT = 6500
 
 
+def tokenize(text: str) -> list[str]:
+    words = _WORD.findall(text.lower())
+    return [word[:-1] if len(word) > 4 and word.isalpha() and word.endswith("s")
+            and not word.endswith(("ss", "us", "is")) else word for word in words]
+
+
 def query_terms(question: str) -> tuple[str, ...]:
     """Keep exact names, numbers, and codes while skipping common question words."""
     terms = dict.fromkeys(
-        word for word in _WORD.findall(question.lower())
+        word for word in tokenize(question)
         if (len(word) > 1 or word.isdigit()) and word not in _STOP_WORDS
     )
     return tuple(sorted(terms, key=lambda term: not any(char.isdigit() for char in term))[:8])
@@ -33,7 +39,7 @@ def select_context(
         text = (match.get("text") or "").strip()
         if not text:
             continue
-        words = set(_WORD.findall(text.lower()))
+        words = set(tokenize(text))
         coverage = sum(weights[term] for term in weights.keys() & words) / total_weight
         relevance = 1 / (1 + position / 12) + 1.25 * coverage + 0.5 * bool(codes & words)
         scored.append((relevance, match, text, words))

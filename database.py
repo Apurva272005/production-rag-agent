@@ -32,6 +32,7 @@ def ensure_rbac_schema() -> None:
             "owner_id": "VARCHAR(255)",
             "department": "VARCHAR(255)",
             "doc_id": "VARCHAR(255)",
+            "active_version_id": "VARCHAR(36)",
         },
     }
     with engine.begin() as connection:
