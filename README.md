@@ -1,5 +1,7 @@
 # RAG Institute Assistant
 
+[Open the hosted CampusQuery workspace](https://campusquery-charusat.onrender.com/)
+
 The Institute Assistant uses FastAPI, Qdrant, Streamlit, and Clerk to answer questions from institute PDFs with page citations. The database stores published document versions, the keyword index, and durable indexing jobs. Qdrant stores semantic vectors for compatible document versions.
 
 ## Setup
