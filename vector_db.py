@@ -1,3 +1,4 @@
+import logging
 import os
 import uuid
 from typing import List, Dict, Any, Optional, Union
@@ -10,8 +11,11 @@ from qdrant_client.models import (
     Filter,
     FieldCondition,
     MatchValue,
+    MatchText,
     MatchAny,
     PayloadSchemaType,
+    TextIndexParams,
+    TokenizerType,
 )
 
 load_dotenv(dotenv_path=os.path.join(os.path.dirname(__file__), ".env"))
@@ -19,6 +23,7 @@ load_dotenv(dotenv_path=os.path.join(os.path.dirname(__file__), ".env"))
 COLLECTION_NAME = "rag_documents"
 EMBEDDING_DIM = 384  # Matches BAAI/bge-small-en-v1.5 output dimension
 UPSERT_BATCH_SIZE = 50
+logger = logging.getLogger(__name__)
 
 
 class QdrantStorage:
@@ -32,7 +37,8 @@ class QdrantStorage:
             qdrant_url = os.getenv("QDRANT_URL")
             qdrant_api_key = os.getenv("QDRANT_API_KEY")
 
-            if qdrant_url and qdrant_api_key and qdrant_api_key.strip():
+            cls._instance.uses_remote = bool(qdrant_url and qdrant_api_key and qdrant_api_key.strip())
+            if cls._instance.uses_remote:
                 cls._instance.client = QdrantClient(url=qdrant_url, api_key=qdrant_api_key, timeout=60)
             else:
                 cls._instance.client = QdrantClient(path=db_path)
@@ -65,6 +71,12 @@ class QdrantStorage:
                         collection_name=COLLECTION_NAME,
                         field_name=field_name,
                         field_schema=PayloadSchemaType.KEYWORD,
+                    )
+                if self.uses_remote:
+                    self.client.create_payload_index(
+                        collection_name=COLLECTION_NAME,
+                        field_name="text",
+                        field_schema=TextIndexParams(type="text", tokenizer=TokenizerType.WORD, lowercase=True),
                     )
             except Exception:
                 pass
@@ -107,7 +119,7 @@ class QdrantStorage:
                     sources.add(point.payload["source_id"])
             return sorted(list(sources))
         except Exception:
-            if hasattr(self, "_in_memory_store"):
+            if access_filter is None and hasattr(self, "_in_memory_store"):
                 sources = set()
                 for item in self._in_memory_store:
                     p = item.get("payload", {})
@@ -194,72 +206,26 @@ class QdrantStorage:
         source_id: Optional[str] = None,
         visibility: Optional[str] = None,
         access_filter: Optional[Filter] = None,
+        keywords: tuple[str, ...] = (),
     ) -> Dict[str, Any]:
         filter_conditions = []
         if source_id and source_id.strip() and source_id.strip() != "All documents":
             filter_conditions.append(FieldCondition(key="source_id", match=MatchValue(value=source_id.strip())))
         if visibility:
             filter_conditions.append(FieldCondition(key="visibility", match=MatchValue(value=visibility.strip())))
-        if access_filter:
+        if access_filter is not None:
             filter_conditions.append(access_filter)
-
         query_filter = Filter(must=filter_conditions) if filter_conditions else None
 
-        if hasattr(self.client, "query_points"):
-            try:
-                res = self.client.query_points(
-                    collection_name=COLLECTION_NAME,
-                    query=query_vector,
-                    query_filter=query_filter,
-                    limit=top_k,
-                )
-                points = res.points
-                contexts = [p.payload["text"] for p in points if p.payload and "text" in p.payload]
-                sources = list(set(p.payload["source_id"] for p in points if p.payload and "source_id" in p.payload))
-                matches = [
-                    {
-                        "source_id": p.payload.get("source_id"),
-                        "text": p.payload.get("text"),
-                        "page_number": p.payload.get("page_number", 1),
-                        "ocr_used": p.payload.get("ocr_used", False),
-                        "visibility": p.payload.get("visibility", "public"),
-                        "owner_id": p.payload.get("owner_id"),
-                        "department": p.payload.get("department"),
-                    }
-                    for p in points if p.payload
-                ]
-                return {"contexts": contexts, "sources": sources, "matches": matches}
-            except Exception:
-                pass
+        points = self._search_points(query_vector, top_k, query_filter, keywords)
+        if points is not None:
+            return self._search_result(point.payload for point in points if point.payload)
 
-        if hasattr(self.client, "search"):
-            try:
-                search_results = self.client.search(
-                    collection_name=COLLECTION_NAME,
-                    query_vector=query_vector,
-                    query_filter=query_filter,
-                    limit=top_k,
-                )
-                contexts = [hit.payload["text"] for hit in search_results if hit.payload and "text" in hit.payload]
-                sources = list(set(hit.payload["source_id"] for hit in search_results if hit.payload and "source_id" in hit.payload))
-                matches = [
-                    {
-                        "source_id": hit.payload.get("source_id"),
-                        "text": hit.payload.get("text"),
-                        "page_number": hit.payload.get("page_number", 1),
-                        "ocr_used": hit.payload.get("ocr_used", False),
-                        "visibility": hit.payload.get("visibility", "public"),
-                        "owner_id": hit.payload.get("owner_id"),
-                        "department": hit.payload.get("department"),
-                    }
-                    for hit in search_results if hit.payload
-                ]
-                return {"contexts": contexts, "sources": sources, "matches": matches}
-            except Exception:
-                pass
-
+        # The legacy Python fallback cannot enforce a Qdrant access filter.
+        if access_filter is not None:
+            return self._search_result(())
         if not hasattr(self, "_in_memory_store") or not self._in_memory_store:
-            return {"contexts": [], "sources": [], "matches": []}
+            return self._search_result(())
 
         def _cosine(a, b):
             import math
@@ -287,21 +253,92 @@ class QdrantStorage:
             scored.append((score, item))
 
         scored.sort(key=lambda x: x[0], reverse=True)
-        top = [item for _, item in scored[:top_k]]
-        contexts = [t["payload"]["text"] for t in top if t.get("payload") and "text" in t["payload"]]
-        sources = list({t["payload"].get("source_id") for t in top if t.get("payload")})
+        return self._search_result(item["payload"] for _, item in scored[:top_k])
+
+    def _search_points(self, query_vector, limit, query_filter, keywords):
+        if keywords:
+            # Local Qdrant matches substrings with case sensitivity.
+            variants = keywords if self.uses_remote else tuple(dict.fromkeys(
+                variant for keyword in keywords for variant in (keyword, keyword.title(), keyword.upper())
+            ))
+            keyword_filter = Filter(
+                must=[query_filter] if query_filter is not None else None,
+                should=[FieldCondition(key="text", match=MatchText(text=word)) for word in variants],
+            )
+            combined = self._batch_search(query_vector, limit, query_filter, keyword_filter)
+            if combined is not None:
+                return combined
+
+        if hasattr(self.client, "query_points"):
+            try:
+                return self.client.query_points(
+                    collection_name=COLLECTION_NAME,
+                    query=query_vector,
+                    query_filter=query_filter,
+                    limit=limit,
+                    with_payload=True,
+                ).points
+            except Exception:
+                logger.warning("Qdrant vector query failed", exc_info=True)
+
+        if hasattr(self.client, "search"):
+            try:
+                return self.client.search(
+                    collection_name=COLLECTION_NAME,
+                    query_vector=query_vector,
+                    query_filter=query_filter,
+                    limit=limit,
+                )
+            except Exception:
+                logger.warning("Qdrant legacy vector query failed", exc_info=True)
+        return None
+
+    def _batch_search(self, query_vector, limit, query_filter, keyword_filter):
+        filters = (query_filter, keyword_filter)
+        try:
+            if hasattr(self.client, "query_batch_points"):
+                from qdrant_client.models import QueryRequest
+
+                responses = self.client.query_batch_points(
+                    collection_name=COLLECTION_NAME,
+                    requests=[QueryRequest(query=query_vector, filter=scope, limit=limit, with_payload=True)
+                              for scope in filters],
+                )
+                groups = [response.points for response in responses]
+            elif hasattr(self.client, "search_batch"):
+                from qdrant_client.models import SearchRequest
+
+                groups = self.client.search_batch(
+                    collection_name=COLLECTION_NAME,
+                    requests=[SearchRequest(vector=query_vector, filter=scope, limit=limit, with_payload=True)
+                              for scope in filters],
+                )
+            else:
+                return None
+            return list({point.id: point for group in groups for point in group}.values())
+        except Exception:
+            logger.debug("Qdrant batch retrieval unavailable; using vector search", exc_info=True)
+            return None
+
+    @staticmethod
+    def _search_result(payloads):
         matches = [
             {
-                "source_id": t["payload"].get("source_id"),
-                "text": t["payload"].get("text"),
-                "page_number": t["payload"].get("page_number", 1),
-                "ocr_used": t["payload"].get("ocr_used", False),
-                "visibility": t["payload"].get("visibility", "public"),
+                "source_id": payload.get("source_id") or "unknown",
+                "text": payload["text"],
+                "page_number": payload.get("page_number", 1),
+                "ocr_used": payload.get("ocr_used", False),
+                "visibility": payload.get("visibility", "public"),
+                "owner_id": payload.get("owner_id"),
+                "department": payload.get("department"),
             }
-            for t in top if t.get("payload")
+            for payload in payloads if payload.get("text")
         ]
-
-        return {"contexts": contexts, "sources": sources, "matches": matches}
+        return {
+            "contexts": [match["text"] for match in matches],
+            "sources": list(dict.fromkeys(match["source_id"] for match in matches)),
+            "matches": matches,
+        }
 
 
 def get_qdrant_storage() -> QdrantStorage:

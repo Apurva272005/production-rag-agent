@@ -1,6 +1,9 @@
 import os
 os.environ["NLTK_DISABLE_IMPORT_SECURITY"] = "1"
 import hashlib
+from functools import lru_cache
+from threading import Lock
+from time import monotonic
 from typing import List, Dict, Any, Optional
 from PIL import Image
 import io
@@ -35,16 +38,20 @@ except Exception:
     _HAS_FASTEMBED = False
 
 _embedding_model: Optional[object] = None
+_model_init_lock = Lock()
+_model_retry_at = 0.0
 
 
 def get_embedding_model() -> Optional[object]:
     """Lazy initializer for local embedding model. Falls back to None on failure."""
-    global _embedding_model
+    global _embedding_model, _model_retry_at
     if _embedding_model is None and _HAS_FASTEMBED:
-        try:
-            _embedding_model = TextEmbedding(model_name="BAAI/bge-small-en-v1.5")
-        except Exception:
-            _embedding_model = None
+        with _model_init_lock:
+            if _embedding_model is None and monotonic() >= _model_retry_at:
+                try:
+                    _embedding_model = TextEmbedding(model_name="BAAI/bge-small-en-v1.5")
+                except Exception:
+                    _model_retry_at = monotonic() + 60
     return _embedding_model
 
 
@@ -77,6 +84,27 @@ def embed_texts(texts: List[str]) -> List[List[float]]:
             pass
 
     return [_deterministic_hash_vector(t, dim=384) for t in texts]
+
+
+def _encode_query(question: str) -> tuple[float, ...]:
+    model = get_embedding_model()
+    if model is None:
+        return tuple(_deterministic_hash_vector(question))
+    return tuple(next(iter(model.embed([question], batch_size=1))).tolist())
+
+
+_cached_query_embedding = lru_cache(maxsize=256)(_encode_query)
+
+
+def embed_query(question: str) -> List[float]:
+    # When FastEmbed is installed, let an unavailable model retry on the next request.
+    if _HAS_FASTEMBED and get_embedding_model() is None:
+        return _deterministic_hash_vector(question)
+    try:
+        encode = _cached_query_embedding if len(question) <= 4096 else _encode_query
+        return list(encode(question))
+    except Exception:
+        return _deterministic_hash_vector(question)
 
 
 def _try_ocr_page_image(pil_img: Image.Image) -> str:

@@ -6,13 +6,13 @@ import logging
 import os
 import time
 from pathlib import Path
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 import requests
 import streamlit as st
 from dotenv import load_dotenv
 
-from ui_components import alert_card, initials, inject_styles, page_header, role_badge, stat_card
+from ui_components import initials, inject_styles, page_header, role_badge, stat_card, workspace_brand
 
 
 load_dotenv(dotenv_path=Path(__file__).with_name(".env"))
@@ -40,7 +40,7 @@ def init_session_state() -> None:
         st.session_state.setdefault(key, default)
 
 
-st.set_page_config(page_title="RAG Institute Assistant", page_icon="🎓", layout="wide")
+st.set_page_config(page_title="RAG Institute Assistant", page_icon=":material/auto_stories:", layout="wide")
 init_session_state()
 inject_styles()
 
@@ -53,6 +53,7 @@ def get_auth_headers() -> dict[str, str]:
 def clear_auth_state() -> None:
     for key in AUTH_STATE_KEYS:
         st.session_state[key] = SESSION_STATE_DEFAULTS[key]
+    st.session_state["chat_history"] = []
     st.query_params.clear()
 
 
@@ -127,23 +128,31 @@ def logout_user(switch_account: bool = False) -> None:
 
 
 def login_view() -> None:
-    action = st.session_state.get("auth_action")
     message = st.session_state.get("error_message")
-    st.markdown(
-        '<div class="portal-hero"><div class="portal-mark">⌘</div>'
-        '<div class="portal-eyebrow">CHARUSAT institute portal</div>'
-        '<div class="portal-title">RAG Institute Assistant</div>'
-        '<div class="portal-subtitle">Ask grounded questions, explore institute documents, and get answers with clear page-level citations.</div></div>',
-        unsafe_allow_html=True,
-    )
-    st.write("")
-    if message:
-        alert_card(message, "error" if action in {"membership_denied", "auth_error"} else "warning")
-    _, center, _ = st.columns([1, 1.2, 1])
-    with center:
-        st.link_button("Sign in with Clerk", CLERK_SIGN_IN_URL, type="primary", width="stretch")
-        st.caption("Use your verified CHARUSAT email address to continue.")
-    st.markdown('<div class="empty-state">Secure access is managed by Clerk. Your role and permissions are verified by the backend.</div>', unsafe_allow_html=True)
+    with st.container(key="sign_in"):
+        details, artwork = st.columns([5, 6], gap="large", vertical_alignment="center")
+        with details:
+            workspace_brand()
+            st.html(
+                '<div class="sign-in-copy">'
+                '<div class="eyebrow">Campus knowledge base</div>'
+                '<h1>RAG Institute<br>Assistant<span>.</span></h1>'
+                '<p>Ask about courses, admissions, and institute policies. Follow each citation back to the page it came from.</p>'
+                '</div>'
+            )
+            if message:
+                st.error(message)
+            st.link_button("Sign in with Clerk", CLERK_SIGN_IN_URL, type="primary",
+                           icon=":material/lock:", width="stretch")
+            st.caption("Use your verified CHARUSAT email address.")
+        with artwork:
+            st.html(
+                '<div class="sign-in-art">'
+                '<div class="art-label">CHARUSAT <span></span> KNOWLEDGE PORTAL</div>'
+                '<div class="art-note"><strong>Answers with sources</strong>'
+                '<span>Explore the original pages behind each response.</span></div>'
+                '</div>'
+            )
 
 
 def render_sidebar() -> str:
@@ -151,18 +160,21 @@ def render_sidebar() -> str:
     email = st.session_state.get("user_email") or "Unknown user"
     name = email.split("@", 1)[0].replace(".", " ").replace("_", " ").title()
     with st.sidebar:
-        st.markdown("## 🎓 Institute Portal")
-        st.caption("Knowledge workspace")
-        st.markdown(f'<div class="profile-card"><span class="profile-avatar">{initials(email)}</span><span class="profile-name">{html.escape(name)}</span><div class="profile-email">{html.escape(email)}</div><div style="margin-top:.65rem">{role_badge(role)}</div></div>', unsafe_allow_html=True)
-        st.write("")
+        workspace_brand()
         choices = ["Ask"] + (["Documents"] if role in {"faculty", "admin"} else []) + (["Admin"] if role == "admin" else [])
         if st.session_state.get("active_view") not in choices:
             st.session_state["active_view"] = "Ask"
-        selected = st.radio("Workspace", choices, key="active_view", format_func=lambda item: {"Ask": "💬  Ask", "Documents": "📁  Documents", "Admin": "📊  Admin"}[item])
-        st.markdown("---")
-        st.caption(f"Backend: `{FASTAPI_BASE_URL}`")
-        if st.button("Sign out", icon=":material/logout:", width="stretch"):
-            logout_user()
+        labels = {"Ask": "Ask assistant", "Documents": "Documents", "Admin": "Administration"}
+        with st.container(key="workspace_nav"):
+            selected = st.radio("Workspace", choices, key="active_view", format_func=labels.__getitem__)
+        with st.container(key="workspace_account"):
+            st.html(
+                f'<div class="profile-card"><span class="profile-avatar">{html.escape(initials(email))}</span>'
+                f'<div><div class="profile-name">{html.escape(name)}</div>'
+                f'<div class="profile-email">{html.escape(email)}</div>{role_badge(role)}</div></div>'
+            )
+            if st.button("Sign out", icon=":material/logout:", width="stretch"):
+                logout_user()
     return selected
 
 
@@ -178,10 +190,9 @@ def request_sources() -> list[str]:
 
 def documents_view() -> None:
     role = st.session_state.get("user_role") or "student"
-    page_header("Workspace / documents", "Manage institute documents", "Upload source material, control visibility, and keep the knowledge base current.")
-    st.write("")
-    with st.container(border=True):
-        st.markdown("#### Add documents")
+    page_header("Document library", "Manage documents", "Upload institute PDFs and set who can access them.")
+    with st.container(border=True, key="document_upload"):
+        st.subheader("Add documents")
         ingest_mode = st.segmented_control("Ingestion mode", ["Single document", "Batch documents"], default="Single document")
         visibility_options = ["public", "student", "faculty"] + (["admin"] if role == "admin" else [])
         col_a, col_b = st.columns(2)
@@ -220,9 +231,8 @@ def documents_view() -> None:
                 except requests.RequestException as exc:
                     progress.empty()
                     st.error(f"Batch upload failed: {exc}")
-    st.write("")
-    with st.container(border=True):
-        st.markdown("#### Available documents")
+    with st.container(border=True, key="document_library"):
+        st.subheader("Available documents")
         sources = request_sources()[1:]
         if sources:
             st.dataframe([{"Document": source, "Status": "Ready", "Access": "Role-filtered"} for source in sources], hide_index=True, width="stretch")
@@ -239,76 +249,145 @@ def documents_view() -> None:
             st.markdown('<div class="empty-state">No documents are visible to your role yet.</div>', unsafe_allow_html=True)
 
 
-def copy_answer(answer: str) -> None:
-    st.html(f"<button style='border:1px solid #d9e2ec;border-radius:9px;padding:.45rem .8rem;background:transparent;cursor:pointer' onclick='navigator.clipboard.writeText({json.dumps(answer)})'>Copy answer</button>", unsafe_allow_javascript=True)
+SUGGESTIONS = (
+    ("Admission process", "Explain the admission process", ":material/school:"),
+    ("Course prerequisites", "What are the prerequisites for this course?", ":material/checklist:"),
+    ("Learning outcomes", "What are the key learning outcomes?", ":material/track_changes:"),
+    ("Summarize a chapter", "Summarize the error analysis chapter", ":material/description:"),
+)
 
 
 def ask_view() -> None:
-    page_header("Workspace / ask", "Ask the institute knowledge base", "Get grounded answers from your accessible documents, with citations you can inspect and export.")
+    page_header("Knowledge workspace", "Ask the Institute Assistant",
+                "Search the institute’s documents and read the source pages behind each answer.")
     sources = request_sources()
-    with st.container(border=True):
-        col_source, col_k = st.columns([3, 1])
-        with col_source:
-            selected_source = st.selectbox("Document scope", sources, label_visibility="collapsed")
-        with col_k:
-            top_k = st.slider("Context chunks", 1, 15, 5, label_visibility="collapsed")
-        if not st.session_state.get("chat_history"):
-            st.markdown('<div class="empty-state"><strong>Start with a question</strong><br>Try asking about prerequisites, course outcomes, schedules, or policies.</div>', unsafe_allow_html=True)
-            suggestions = ["What are the prerequisites for this course?", "Summarize the error analysis chapter", "Explain the admission process", "What are the key learning outcomes?"]
-            with st.container(horizontal=True):
-                for index, suggestion in enumerate(suggestions):
-                    if st.button(suggestion, key=f"suggestion_{index}"):
-                        st.session_state["question_input"] = suggestion
-                        st.rerun()
-        with st.form("ask_form", clear_on_submit=True):
-            question = st.text_input("Your question", key="question_input", placeholder="Ask a question about your institute documents...")
-            submitted = st.form_submit_button("Ask", icon=":material/send:", type="primary")
-    if submitted and question.strip():
-        question = question.strip()
-        st.session_state["chat_history"].append({"role": "user", "content": question})
-        with st.status("Searching documents...", expanded=False) as status_box:
-            try:
-                response = requests.post(f"{FASTAPI_BASE_URL}/ask", json={"question": question, "top_k": top_k, "source_id": selected_source if selected_source != "All documents" else None}, headers=get_auth_headers(), timeout=180)
-                if response.status_code == 200:
-                    status_box.update(label="Answer generated", state="complete")
-                    data = response.json()
-                    st.session_state["chat_history"].append({"role": "assistant", "content": data.get("answer", ""), "citations": data.get("citations", []), "question": question})
-                    st.toast("Answer ready", icon="✨")
-                else:
-                    status_box.update(label="Could not generate answer", state="error")
-                    st.error(response.text)
-            except requests.RequestException as exc:
-                status_box.update(label="Backend unavailable", state="error")
-                st.error(f"Request failed: {exc}")
-    for index, message in enumerate(st.session_state.get("chat_history", [])):
-        with st.chat_message("user" if message["role"] == "user" else "assistant"):
-            st.markdown(message["content"])
-            if message["role"] != "assistant":
-                continue
-            citations = message.get("citations", [])
-            with st.expander(f"Sources · {len(citations)} chunks", expanded=False):
-                if not citations:
-                    st.caption("No specific source chunks were returned.")
-                for citation_index, cite in enumerate(citations):
-                    source, page = cite.get("source_id", "unknown"), cite.get("page_number", 1)
-                    st.markdown(f'<div class="source-card"><div class="source-title">{html.escape(source)}</div><div class="source-meta">Page {page} · {"OCR extracted" if cite.get("ocr_used") else "Native text"}</div><div class="source-meta">{html.escape(cite.get("text", "")[:350])}</div></div>', unsafe_allow_html=True)
-                    if st.button("Preview page", key=f"preview_{index}_{citation_index}", icon=":material/preview:"):
-                        preview = requests.get(f"{FASTAPI_BASE_URL}/preview/{source}/{page}", headers=get_auth_headers(), timeout=20)
+    with st.container(key="retrieval_settings", border=True):
+        scope, context = st.columns([3, 2], gap="medium")
+        with scope:
+            selected_source = st.selectbox("Document scope", sources)
+        with context:
+            top_k = st.slider("Context chunks", 1, 15, 5, help="Maximum number of excerpts to retrieve.")
+
+    history = st.session_state["chat_history"]
+    conversation = st.container(key="conversation")
+    with st.container(key="question_composer", border=True):
+        starters = st.empty()
+        if not history:
+            with starters.container():
+                st.html('<div class="eyebrow starter-label">Try a question</div>')
+                with st.container(key="question_starters"):
+                    for offset in (0, 2):
+                        for column, (label, prompt, icon) in zip(st.columns(2), SUGGESTIONS[offset:offset + 2]):
+                            with column:
+                                st.button(label, icon=icon, width="stretch", on_click=fill_question, args=(prompt,))
+        with st.form("ask_form", clear_on_submit=True, border=False):
+            question = st.text_input("Your question", key="question_input",
+                                     placeholder="Ask about your institute documents…")
+            submitted = st.form_submit_button("Ask assistant", icon=":material/send:", type="primary")
+
+    with conversation:
+        for index, message in enumerate(history):
+            render_message(index, message)
+        if submitted and question.strip():
+            submit_question(question.strip(), selected_source, top_k, history)
+
+
+def fill_question(question: str) -> None:
+    st.session_state["question_input"] = question
+
+
+def submit_question(question: str, selected_source: str, top_k: int, history: list[dict]) -> None:
+    source_id = selected_source if selected_source != "All documents" else None
+    with st.chat_message("user"):
+        st.markdown(question)
+    with st.status("Searching documents…", expanded=False) as status:
+        try:
+            response = requests.post(
+                f"{FASTAPI_BASE_URL}/ask",
+                json={"question": question, "top_k": top_k, "source_id": source_id},
+                headers=get_auth_headers(), timeout=180,
+            )
+            if response.status_code != 200:
+                status.update(label="Could not generate an answer", state="error")
+                st.error(response.text)
+                return
+            data = response.json()
+        except requests.RequestException as exc:
+            status.update(label="Backend unavailable", state="error")
+            st.error(f"Request failed: {exc}")
+            return
+    history.extend((
+        {"role": "user", "content": question},
+        {"role": "assistant", "content": data.get("answer", ""), "citations": data.get("citations", []),
+         "question": question, "source_id": source_id},
+    ))
+    st.rerun()
+
+
+def render_message(index: int, message: dict) -> None:
+    with st.chat_message(message["role"]):
+        st.markdown(message["content"])
+        if message["role"] != "assistant":
+            return
+
+        citations = message.get("citations", [])
+        excerpt_label = "excerpt" if len(citations) == 1 else "excerpts"
+        with st.expander(f"Sources · {len(citations)} {excerpt_label}", icon=":material/library_books:"):
+            if not citations:
+                st.caption("No source excerpts were returned.")
+            for citation_index, cite in enumerate(citations):
+                source, page = cite.get("source_id", "unknown"), cite.get("page_number", 1)
+                extraction = "OCR extracted" if cite.get("ocr_used") else "Native text"
+                st.html(
+                    f'<div class="source-card"><div class="source-title">{html.escape(str(source))}</div>'
+                    f'<div class="source-meta">Page {html.escape(str(page))} · {extraction}</div>'
+                    f'<p>{html.escape(str(cite.get("text", ""))[:350])}</p></div>'
+                )
+                if st.button("Preview page", key=f"preview_{index}_{citation_index}", icon=":material/preview:"):
+                    try:
+                        preview = requests.get(
+                            f"{FASTAPI_BASE_URL}/preview/{quote(str(source), safe='')}/{page}",
+                            headers=get_auth_headers(), timeout=20,
+                        )
                         if preview.status_code == 200:
                             st.image(preview.content, caption=f"{source} · page {page}", width="stretch")
                         else:
                             st.error(preview.text)
-            left, right = st.columns(2)
-            with left:
-                copy_answer(message["content"])
-            with right:
-                export = requests.post(f"{FASTAPI_BASE_URL}/export", json={"question": message.get("question", ""), "answer": message["content"], "citations": citations, "source_id": "All documents"}, headers=get_auth_headers(), timeout=30)
-                if export.status_code == 200:
-                    st.download_button("Export answer as PDF", export.content, file_name=f"rag_answer_{int(time.time())}.pdf", mime="application/pdf", icon=":material/download:")
+                    except requests.RequestException as exc:
+                        st.error(f"Preview unavailable: {exc}")
+
+        copy, export = st.columns(2)
+        with copy:
+            with st.popover("Copy answer", icon=":material/content_copy:", width="stretch"):
+                st.code(message["content"], language=None, wrap_lines=True)
+        with export:
+            if "pdf" not in message and st.button(
+                "Export PDF", key=f"export_{index}", icon=":material/picture_as_pdf:", width="stretch",
+            ):
+                try:
+                    response = requests.post(
+                        f"{FASTAPI_BASE_URL}/export",
+                        json={"question": message.get("question", ""), "answer": message["content"],
+                              "citations": citations, "source_id": message.get("source_id") or "All documents"},
+                        headers=get_auth_headers(), timeout=30,
+                    )
+                    if response.status_code == 200:
+                        message["pdf"] = response.content
+                        st.rerun()
+                    else:
+                        st.error(response.text)
+                except requests.RequestException as exc:
+                    st.error(f"Export unavailable: {exc}")
+            if "pdf" in message:
+                st.download_button(
+                    "Download PDF", message["pdf"], file_name=f"rag_answer_{int(time.time())}.pdf",
+                    mime="application/pdf", icon=":material/download:", key=f"download_{index}",
+                    on_click="ignore", width="stretch",
+                )
 
 
 def admin_view() -> None:
-    page_header("Workspace / administration", "Administration", "Review usage, manage Clerk roles, and inspect sensitive activity.")
+    page_header("Access & activity", "Administration", "Review workspace usage, manage Clerk roles, and browse audit logs.")
     try:
         dashboard = requests.get(f"{FASTAPI_BASE_URL}/admin/dashboard", headers=get_auth_headers(), timeout=15)
         users_response = requests.get(f"{FASTAPI_BASE_URL}/admin/users", headers=get_auth_headers(), timeout=15)
@@ -316,9 +395,13 @@ def admin_view() -> None:
         stats = dashboard.json() if dashboard.status_code == 200 else {}
         summary = stats.get("summary", {})
         metrics = st.columns(3)
-        with metrics[0]: stat_card("Registered users", summary.get("total_users", 0), "👥")
-        with metrics[1]: stat_card("Documents", summary.get("total_documents", 0), "📄")
-        with metrics[2]: stat_card("Queries", summary.get("total_queries", 0), "◈")
+        for column, (label, key, icon) in zip(metrics, (
+            ("Registered users", "total_users", "◎"),
+            ("Documents", "total_documents", "▤"),
+            ("Queries", "total_queries", "◈"),
+        )):
+            with column:
+                stat_card(label, summary.get(key, 0), icon)
         users = users_response.json() if users_response.status_code == 200 else []
         logs = logs_response.json() if logs_response.status_code == 200 else []
         tab_users, tab_roles, tab_logs = st.tabs(["Users", "Roles", "Logs"])
@@ -352,10 +435,6 @@ if forward_clerk_callback():
     st.stop()
 
 if not load_clerk_session():
-    with st.sidebar:
-        st.markdown("## 🎓 Institute Portal")
-        st.caption("Secure document intelligence")
-        st.markdown('<div class="portal-card-flat">Sign in with your verified institute account to continue.</div>', unsafe_allow_html=True)
     login_view()
     st.stop()
 

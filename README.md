@@ -65,6 +65,12 @@ streamlit run streamlit_app.py
 
 Now open: `http://localhost:8501` to use the UI.
 
+## How question answering works
+
+- Qdrant runs a vector search and a keyword-filtered vector search in one batch. Both use the same role, department, and document filters. The assistant reranks the results, removes overlapping passages from the same page, and returns page citations for the passages it used. Existing documents work with this retrieval path.
+- The backend caches recent query embeddings in memory. Each question still checks current document access and searches the current index.
+- Questions with no retrieved passages return immediately. When passages are available, the backend reuses its OpenRouter connection and sends one request with model fallbacks and a 25-second deadline. Set `OPENROUTER_MODEL` in `.env` to choose the primary model.
+
 ## Docker (quick local Qdrant)
 
 If you want to run a local Qdrant instance via Docker, use the provided `docker-compose.yml`:

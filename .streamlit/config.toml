@@ -1,11 +1,22 @@
 [theme]
 base = "light"
-primaryColor = "#087f8c"
-backgroundColor = "#f7fafc"
-secondaryBackgroundColor = "#edf4f7"
-textColor = "#102a43"
+primaryColor = "#5936c4"
+backgroundColor = "#f8f7fb"
+secondaryBackgroundColor = "#efecf7"
+textColor = "#201a31"
+borderColor = "#ded8ea"
+linkColor = "#5936c4"
+showWidgetBorder = true
+baseRadius = "0.75rem"
+buttonRadius = "0.75rem"
 font = "sans serif"
+headingFont = "serif"
+
+[theme.sidebar]
+backgroundColor = "#f2eff8"
+secondaryBackgroundColor = "#e9e3f5"
 
 [server]
 runOnSave = true
 enableXsrfProtection = true
+enableStaticServing = true

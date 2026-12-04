@@ -1,14 +1,24 @@
 from __future__ import annotations
 
+import html
 from pathlib import Path
 from typing import Any
 
 import streamlit as st
 
 
+MARK = '<span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>'
+
+
 def inject_styles() -> None:
-    css = Path(__file__).with_name("style.css").read_text(encoding="utf-8")
-    st.markdown(f"<style>{css}</style>", unsafe_allow_html=True)
+    st.html(Path(__file__).with_name("style.css"))
+
+
+def workspace_brand() -> None:
+    st.html(
+        f'<div class="workspace-brand">{MARK}<div><strong>Institute Assistant</strong>'
+        '<span>CHARUSAT</span></div></div>'
+    )
 
 
 def role_badge(role: str) -> str:
@@ -18,24 +28,22 @@ def role_badge(role: str) -> str:
 
 def initials(email: str | None) -> str:
     value = (email or "U").split("@", 1)[0].replace(".", " ").replace("_", " ")
-    parts = [part for part in value.split() if part]
+    parts = value.split()
     return "".join(part[0] for part in parts[:2]).upper() or "U"
 
 
-def page_header(eyebrow: str, title: str, subtitle: str = "") -> None:
-    st.markdown(f'<div class="portal-eyebrow">{eyebrow}</div>', unsafe_allow_html=True)
-    st.markdown(f'<div class="portal-title">{title}</div>', unsafe_allow_html=True)
-    if subtitle:
-        st.markdown(f'<div class="portal-subtitle">{subtitle}</div>', unsafe_allow_html=True)
+def page_header(label: str, title: str, subtitle: str) -> None:
+    st.html(
+        '<div class="page-heading">'
+        f'<div class="eyebrow">{html.escape(label)}</div>'
+        f'<h1>{html.escape(title)}</h1>'
+        f'<p>{html.escape(subtitle)}</p></div>'
+    )
 
 
-def alert_card(message: str, tone: str = "error") -> None:
-    st.markdown(f'<div class="portal-alert {tone}">{message}</div>', unsafe_allow_html=True)
-
-
-def stat_card(label: str, value: Any, icon: str = "") -> None:
-    st.markdown(
-        f'<div class="portal-card"><div class="stat-label">{icon} {label}</div>'
-        f'<div class="stat-value">{value}</div></div>',
-        unsafe_allow_html=True,
+def stat_card(label: str, value: Any, icon: str) -> None:
+    st.html(
+        f'<div class="stat-card"><span aria-hidden="true" class="stat-icon">{html.escape(icon)}</span>'
+        f'<div class="stat-value">{html.escape(str(value))}</div>'
+        f'<div class="stat-label">{html.escape(label)}</div></div>'
     )
