@@ -57,6 +57,17 @@ def test_root_without_clerk_callback_remains_json():
     assert response.json()["service"] == "RAG Institute Assistant API"
 
 
+def test_profile_can_include_the_role_filtered_document_scope(monkeypatch):
+    user = CurrentUser("student_1", "student", None, "student@example.com", {})
+    monkeypatch.setitem(main.app.dependency_overrides, get_current_user, lambda: user)
+    with patch("main.list_accessible_sources", return_value=["handbook"]) as accessible:
+        client = TestClient(main.app)
+        assert "sources" not in client.get("/auth/me").json()
+        accessible.assert_not_called()
+        assert client.get("/auth/me?include_sources=true").json()["sources"] == ["handbook"]
+        assert accessible.call_args.args[0] is user
+
+
 @pytest.mark.parametrize("role", ["student", "faculty"])
 def test_admin_route_returns_403_for_non_admin(role):
     user = CurrentUser(f"{role}_1", role, "cs", f"{role}@example.com", {})

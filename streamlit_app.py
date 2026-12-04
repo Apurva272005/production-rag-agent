@@ -17,7 +17,7 @@ from ui_components import initials, inject_styles, page_header, role_badge, stat
 
 load_dotenv(dotenv_path=Path(__file__).with_name(".env"))
 FASTAPI_BASE_URL = os.getenv("FASTAPI_BASE_URL", "http://127.0.0.1:8000").rstrip("/")
-CLERK_SIGN_IN_URL = f"{FASTAPI_BASE_URL}/auth/clerk?{urlencode({'force': '1'})}"
+CLERK_SIGN_IN_URL = f"{FASTAPI_BASE_URL}/auth/clerk"
 MEMBERSHIP_DENIED_MESSAGE = "You are not a CHARUSAT Member"
 logger = logging.getLogger("streamlit_auth")
 
@@ -77,7 +77,11 @@ def load_clerk_session() -> bool:
     if not st.session_state.get("token"):
         return False
     try:
-        response = requests.get(f"{FASTAPI_BASE_URL}/auth/me", headers=get_auth_headers(), timeout=10)
+        response = requests.get(
+            f"{FASTAPI_BASE_URL}/auth/me",
+            params={"include_sources": "true"},
+            headers=get_auth_headers(), timeout=10,
+        )
         if response.status_code == 200:
             profile = response.json()
             st.session_state["user"] = profile
@@ -93,6 +97,8 @@ def load_clerk_session() -> bool:
             st.session_state["error_message"] = "Your session expired. Please sign in again."
         elif response.status_code == 403 and reason == "domain_not_allowed":
             st.session_state["error_message"] = MEMBERSHIP_DENIED_MESSAGE
+        elif reason in {"email_unverified", "no_email"}:
+            st.session_state["error_message"] = "Verify your institute email in Clerk, then sign in again."
         elif response.status_code == 503:
             st.session_state["error_message"] = "Service unavailable, please try again."
         else:
@@ -129,6 +135,8 @@ def logout_user(switch_account: bool = False) -> None:
 
 def login_view() -> None:
     message = st.session_state.get("error_message")
+    fresh_session = st.session_state.get("auth_action") is not None
+    sign_in_url = f"{CLERK_SIGN_IN_URL}?force=1" if fresh_session else CLERK_SIGN_IN_URL
     with st.container(key="sign_in"):
         details, artwork = st.columns([5, 6], gap="large", vertical_alignment="center")
         with details:
@@ -142,9 +150,9 @@ def login_view() -> None:
             )
             if message:
                 st.error(message)
-            st.link_button("Sign in with Clerk", CLERK_SIGN_IN_URL, type="primary",
+            st.link_button("Continue with Clerk", sign_in_url, type="primary",
                            icon=":material/lock:", width="stretch")
-            st.caption("Use your verified CHARUSAT email address.")
+            st.caption("First time here? You can create an account with your CHARUSAT email.")
         with artwork:
             st.html(
                 '<div class="sign-in-art">'
@@ -258,15 +266,25 @@ SUGGESTIONS = (
 
 
 def ask_view() -> None:
-    page_header("Knowledge workspace", "Ask the Institute Assistant",
-                "Search the institute’s documents and read the source pages behind each answer.")
-    sources = request_sources()
+    with st.container(key="ask_intro"):
+        page_header("Knowledge workspace", "Ask your documents",
+                    "Search institute documents and open the cited pages behind each answer.")
+    profile = st.session_state.get("user") or {}
+    sources = ["All documents", *profile["sources"]] if "sources" in profile else request_sources()
+    ask_workspace(sources)
+
+
+@st.fragment
+def ask_workspace(sources: list[str]) -> None:
     with st.container(key="retrieval_settings", border=True):
-        scope, context = st.columns([3, 2], gap="medium")
+        scope, settings = st.columns([3, 1.3], gap="medium", vertical_alignment="bottom")
         with scope:
             selected_source = st.selectbox("Document scope", sources)
-        with context:
-            top_k = st.slider("Context chunks", 1, 15, 5, help="Maximum number of excerpts to retrieve.")
+        with settings:
+            with st.popover("Search settings", icon=":material/tune:", width="stretch"):
+                top_k = st.slider("Context chunks", 1, 15, 5, help="Maximum number of excerpts to retrieve.")
+                if st.button("Refresh documents", icon=":material/refresh:"):
+                    st.rerun()
 
     history = st.session_state["chat_history"]
     conversation = st.container(key="conversation")
@@ -289,39 +307,61 @@ def ask_view() -> None:
         for index, message in enumerate(history):
             render_message(index, message)
         if submitted and question.strip():
-            submit_question(question.strip(), selected_source, top_k, history)
+            answer = submit_question(question.strip(), selected_source, top_k)
+            if answer is not None:
+                history.extend(({"role": "user", "content": question.strip()}, answer))
+                starters.empty()
+                render_message(len(history) - 1, answer)
 
 
 def fill_question(question: str) -> None:
     st.session_state["question_input"] = question
 
 
-def submit_question(question: str, selected_source: str, top_k: int, history: list[dict]) -> None:
+def handle_workspace_auth_failure(response: requests.Response) -> None:
+    _, reason = parse_detail(response)
+    if response.status_code == 401:
+        message = "Your session expired. Continue with Clerk to sign in again."
+    elif response.status_code == 403 and reason == "domain_not_allowed":
+        message = MEMBERSHIP_DENIED_MESSAGE
+    elif response.status_code == 403 and reason in {"email_unverified", "no_email"}:
+        message = "Verify your institute email in Clerk, then sign in again."
+    else:
+        return
+    clear_auth_state()
+    st.session_state["auth_action"] = "auth_error"
+    st.session_state["error_message"] = message
+    st.rerun()
+
+
+def submit_question(question: str, selected_source: str, top_k: int) -> dict | None:
     source_id = selected_source if selected_source != "All documents" else None
     with st.chat_message("user"):
         st.markdown(question)
-    with st.status("Searching documents…", expanded=False) as status:
+    pending = st.empty()
+    with pending.status("Searching documents…", expanded=False) as status:
         try:
             response = requests.post(
                 f"{FASTAPI_BASE_URL}/ask",
                 json={"question": question, "top_k": top_k, "source_id": source_id},
-                headers=get_auth_headers(), timeout=180,
+                headers=get_auth_headers(), timeout=90,
             )
             if response.status_code != 200:
-                status.update(label="Could not generate an answer", state="error")
-                st.error(response.text)
-                return
+                handle_workspace_auth_failure(response)
+                status.update(label="Could not generate an answer", state="error", expanded=True)
+                message, _ = parse_detail(response)
+                st.error(message or "Answer generation failed. Try again shortly.")
+                return None
             data = response.json()
-        except requests.RequestException as exc:
-            status.update(label="Backend unavailable", state="error")
-            st.error(f"Request failed: {exc}")
-            return
-    history.extend((
-        {"role": "user", "content": question},
-        {"role": "assistant", "content": data.get("answer", ""), "citations": data.get("citations", []),
-         "question": question, "source_id": source_id},
-    ))
-    st.rerun()
+        except requests.RequestException:
+            status.update(label="Backend unavailable", state="error", expanded=True)
+            st.error("The backend did not respond. Try again shortly.")
+            return None
+    pending.empty()
+    return {
+        "role": "assistant", "content": data.get("answer", ""), "citations": data.get("citations", []),
+        "question": question, "source_id": source_id,
+    }
 
 
 def render_message(index: int, message: dict) -> None:
@@ -352,6 +392,7 @@ def render_message(index: int, message: dict) -> None:
                         if preview.status_code == 200:
                             st.image(preview.content, caption=f"{source} · page {page}", width="stretch")
                         else:
+                            handle_workspace_auth_failure(preview)
                             st.error(preview.text)
                     except requests.RequestException as exc:
                         st.error(f"Preview unavailable: {exc}")
@@ -361,7 +402,8 @@ def render_message(index: int, message: dict) -> None:
             with st.popover("Copy answer", icon=":material/content_copy:", width="stretch"):
                 st.code(message["content"], language=None, wrap_lines=True)
         with export:
-            if "pdf" not in message and st.button(
+            export_action = st.empty()
+            if "pdf" not in message and export_action.button(
                 "Export PDF", key=f"export_{index}", icon=":material/picture_as_pdf:", width="stretch",
             ):
                 try:
@@ -373,13 +415,13 @@ def render_message(index: int, message: dict) -> None:
                     )
                     if response.status_code == 200:
                         message["pdf"] = response.content
-                        st.rerun()
                     else:
+                        handle_workspace_auth_failure(response)
                         st.error(response.text)
                 except requests.RequestException as exc:
                     st.error(f"Export unavailable: {exc}")
             if "pdf" in message:
-                st.download_button(
+                export_action.download_button(
                     "Download PDF", message["pdf"], file_name=f"rag_answer_{int(time.time())}.pdf",
                     mime="application/pdf", icon=":material/download:", key=f"download_{index}",
                     on_click="ignore", width="stretch",

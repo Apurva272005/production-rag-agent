@@ -1,0 +1,136 @@
+:root {
+  color: #201a31;
+  background: #f8f7fb;
+  font: 16px/1.5 system-ui, sans-serif;
+  color-scheme: light;
+  --ink: #201a31;
+  --muted: #5f586e;
+  --accent: #5936c4;
+  --line: #e2dcec;
+  --heading: Georgia, "Times New Roman", serif;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+.sign-in-layout {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  background: radial-gradient(ellipse at 100% 0%, #eee8fb, transparent 42rem), #f8f7fb;
+}
+
+.sign-in-art {
+  display: flex;
+  align-items: flex-end;
+  min-height: 37rem;
+  margin: 1.25rem 0 1.25rem 1.25rem;
+  padding: clamp(1.5rem, 4.7vw, 5rem);
+  color: #faf6ff;
+  background: linear-gradient(180deg, #1510260d 15%, #15102605 42%, #151026ef 86%),
+              #151026 url("knowledge-hero.webp") center 54% / cover no-repeat;
+  border: 1px solid #35294f;
+  border-radius: 1.65rem;
+  box-shadow: 0 23px 55px #30245129;
+}
+
+.art-caption { max-width: 31rem; }
+.eyebrow {
+  color: #dccdff;
+  font-size: .8125rem;
+  font-weight: 700;
+  letter-spacing: .13em;
+  text-transform: uppercase;
+}
+.art-title {
+  margin: 1rem 0;
+  font: 400 clamp(2.5rem, 3.7vw, 4.25rem)/1.02 var(--heading);
+  letter-spacing: -.05em;
+}
+.art-description { max-width: 23rem; color: #e7ddf9; margin: 0; }
+
+.sign-in-panel {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  min-width: 0;
+  padding: clamp(1.5rem, 3.4vw, 3.25rem);
+}
+
+.sign-in-header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.brand { display: flex; align-items: center; gap: .75rem; min-width: 0; }
+.brand strong, .brand div > span { display: block; }
+.brand strong { color: var(--ink); line-height: 1.2; }
+.brand div > span {
+  margin-top: .2rem;
+  color: var(--muted);
+  font-size: .75rem;
+  font-weight: 650;
+  letter-spacing: .13em;
+}
+.brand-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 2.65rem;
+  height: 2.65rem;
+  border-radius: .75rem;
+  gap: 3px;
+  background: linear-gradient(145deg, #7556dd, #4c29ad 78%);
+  box-shadow: 0 5px 12px #5330b02d;
+}
+.brand-mark i {
+  width: 4px;
+  height: 14px;
+  border: 1px solid #f5efff;
+  border-radius: 1px;
+  transform: skewY(-15deg);
+}
+.brand-mark i:nth-child(2) { height: 19px; }
+.brand-mark i:nth-child(3) { height: 12px; }
+.back-link { color: var(--accent); font-weight: 650; font-size: .875rem; white-space: nowrap; text-underline-offset: .2em; }
+
+.sign-in-content {
+  align-self: center;
+  justify-self: center;
+  width: min(100%, 27rem);
+  padding-block: clamp(1.5rem, 4vh, 3rem);
+}
+
+#sign-in-status {
+  margin: 0;
+  padding: 1.15rem;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  color: var(--muted);
+  background: #fff;
+  text-align: center;
+}
+#sign-in-status.sign-in-error { color: #912e4a; background: #fff2f5; border-color: #ead2db; }
+
+#clerk-sign-in { display: grid; justify-items: center; max-width: 100%; margin-inline: auto; }
+#clerk-sign-in > div { width: min(100%, 25rem); }
+#clerk-sign-in .institute-clerk-box {
+  width: 100%;
+  max-width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 1.15rem;
+  box-shadow: 0 20px 50px #30245118;
+}
+#clerk-sign-in .institute-clerk-title {
+  font: 400 clamp(2rem, 5vw, 2.65rem)/1.1 var(--heading);
+  letter-spacing: -.045em;
+}
+#clerk-sign-in .institute-clerk-control { min-height: 2.6rem; }
+
+@media (max-width: 820px) {
+  .sign-in-layout { grid-template-columns: minmax(0, 1fr); }
+  .sign-in-art { display: none; }
+  .sign-in-panel { width: min(100%, 32rem); margin-inline: auto; }
+}
+
+@media (max-width: 390px) {
+  .sign-in-panel { padding-inline: 1rem; }
+  .sign-in-header { gap: .6rem; }
+}

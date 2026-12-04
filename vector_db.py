@@ -108,7 +108,7 @@ class QdrantStorage:
                 collection_name=COLLECTION_NAME,
                 scroll_filter=scroll_filter,
                 limit=500,
-                with_payload=True,
+                with_payload=["source_id", "visibility"] if visibility else ["source_id"],
                 with_vectors=False,
             )
             sources = set()

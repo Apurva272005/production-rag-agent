@@ -186,6 +186,10 @@
 .page-heading h1 { font-size: clamp(2.45rem, 5.3vw, 4.6rem); }
 .page-heading p { margin-top: .85rem; }
 
+.st-key-ask_intro .page-heading { padding-bottom: 1.25rem; margin-bottom: .35rem; }
+.st-key-ask_intro .page-heading h1 { font-size: clamp(2.35rem, 4.6vw, 4rem); }
+.st-key-ask_intro .page-heading p { margin-top: .65rem; }
+
 [data-testid="stVerticalBlockBorderWrapper"],
 [data-testid="stChatMessage"],
 .stat-card {

@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Sign in · Institute Assistant</title>
+  <link rel="stylesheet" href="${stylesheet}">
+  <script defer crossorigin="anonymous" src="${clerk_frontend}/npm/@clerk/ui@1/dist/ui.browser.js"></script>
+  <script defer crossorigin="anonymous" data-clerk-publishable-key="${publishable_key}" src="${clerk_frontend}/npm/@clerk/clerk-js@6/dist/clerk.browser.js"></script>
+  <script defer src="${script}"></script>
+</head>
+<body>
+  <main class="sign-in-layout">
+    <aside class="sign-in-art" aria-label="Institute Assistant">
+      <div class="art-caption">
+        <p class="eyebrow">CHARUSAT Knowledge Portal</p>
+        <p class="art-title">Answers from your institute documents.</p>
+        <p class="art-description">Search courses, admissions, and policies with citations to the original pages.</p>
+      </div>
+    </aside>
+    <section class="sign-in-panel" aria-label="Sign in">
+      <header class="sign-in-header">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+          <div><strong>Institute Assistant</strong><span>CHARUSAT</span></div>
+        </div>
+        <a class="back-link" href="${return_url}">Back to app</a>
+      </header>
+      <div class="sign-in-content">
+        <p id="sign-in-status" role="status">Loading secure sign-in…</p>
+        <div id="clerk-sign-in"
+          data-return-url="${return_url}"
+          data-callback-url="${callback_url}"
+          data-jwt-template="${jwt_template}"
+          data-force-sign-out="${force_sign_out}"></div>
+        <noscript>Enable JavaScript to sign in.</noscript>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

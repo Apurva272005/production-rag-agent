@@ -2,6 +2,9 @@ import os
 os.environ["NLTK_DISABLE_IMPORT_SECURITY"] = "1"
 import asyncio
 from contextlib import asynccontextmanager
+from html import escape
+from pathlib import Path
+from string import Template
 import shutil
 import io
 import json
@@ -13,6 +16,7 @@ from typing import Dict, Any, Optional, List
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, UploadFile, File, Form, Depends, Response, status, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.concurrency import run_in_threadpool
 from openai import APIError, APITimeoutError, AsyncOpenAI
@@ -62,6 +66,10 @@ load_dotenv(dotenv_path=os.path.join(os.path.dirname(__file__), ".env"))
 validate_clerk_secret()
 validate_domain_settings()
 
+PROJECT_ROOT = Path(__file__).resolve().parent
+CLERK_SIGN_IN_TEMPLATE = Template(
+    (PROJECT_ROOT / "templates" / "clerk_sign_in.html").read_text(encoding="utf-8")
+)
 STORAGE_DIR = os.path.join(os.path.dirname(__file__), "storage")
 os.makedirs(STORAGE_DIR, exist_ok=True)
 
@@ -405,6 +413,7 @@ app.add_middleware(
 # Mount Clerk admin routes. There is intentionally no local password-login router.
 app.include_router(clerk_admin_router)
 app.include_router(clerk_webhook_router)
+app.mount("/auth/assets", StaticFiles(directory=PROJECT_ROOT / "static"), name="clerk_assets")
 
 
 @app.get("/")
@@ -470,40 +479,22 @@ async def clerk_sign_in(request: Request):
     force_sign_out = request.query_params.get("force") == "1"
     if not publishable_key or not frontend_api_url:
         raise HTTPException(status_code=503, detail="Clerk publishable key and issuer are required")
+    assets = {
+        "stylesheet": request.url_for("clerk_assets", path="clerk-sign-in.css").path,
+        "script": request.url_for("clerk_assets", path="clerk-sign-in.js").path,
+    }
+    values = {
+        **assets,
+        "clerk_frontend": frontend_api_url,
+        "publishable_key": publishable_key,
+        "return_url": streamlit_url,
+        "callback_url": auth_callback_url,
+        "jwt_template": template,
+        "force_sign_out": str(force_sign_out).lower(),
+    }
     return HTMLResponse(
-        f"""<!doctype html>
-<html><head><meta charset="utf-8"><title>Sign in</title>
-<script defer crossorigin="anonymous" src="{frontend_api_url}/npm/@clerk/ui@1/dist/ui.browser.js"></script>
-<script defer crossorigin="anonymous" data-clerk-publishable-key="{publishable_key}" src="{frontend_api_url}/npm/@clerk/clerk-js@6/dist/clerk.browser.js"></script>
-</head><body><div id="clerk-sign-in"></div><p id="status">Loading secure sign-in...</p>
-<script>
-const returnUrl = {streamlit_url!r};
-const authCallbackUrl = {auth_callback_url!r};
-const template = {template!r};
-const forceSignOut = {str(force_sign_out).lower()};
-window.addEventListener('load', async () => {{
-  try {{
-    await Clerk.load({{ ui: {{ ClerkUI: window.__internal_ClerkUICtor }} }});
-    if (forceSignOut && Clerk.session) {{
-      await Clerk.signOut();
-    }}
-    if (!Clerk.session) {{
-      Clerk.mountSignIn(document.getElementById('clerk-sign-in'), {{
-        signInForceRedirectUrl: authCallbackUrl,
-        signInFallbackRedirectUrl: authCallbackUrl,
-        signUpForceRedirectUrl: authCallbackUrl,
-        signUpFallbackRedirectUrl: authCallbackUrl
-      }});
-      document.getElementById('status').textContent = 'Sign in with your institute account.';
-      return;
-    }}
-    const token = await Clerk.session.getToken({{ template }});
-    window.location.replace(returnUrl + '?clerk_token=' + encodeURIComponent(token));
-  }} catch (error) {{
-    document.getElementById('status').textContent = 'Unable to load Clerk sign-in: ' + error.message;
-  }}
-}});
-</script></body></html>"""
+        CLERK_SIGN_IN_TEMPLATE.substitute({key: escape(value) for key, value in values.items()}),
+        headers={"Cache-Control": "no-store"},
     )
 
 
@@ -527,20 +518,23 @@ async def clerk_logout(
 
 
 @app.get("/auth/me")
-async def clerk_me(current_user: CurrentUser = Depends(get_current_user)):
-    return {
+async def clerk_me(
+    include_sources: bool = False,
+    current_user: CurrentUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    profile = {
         "id": current_user.id,
         "email": current_user.email,
         "role": current_user.role,
         "department": current_user.department,
     }
+    if include_sources:
+        profile["sources"] = list_accessible_sources(current_user, db)
+    return profile
 
 
-@app.get("/sources")
-async def sources(
-    current_user: CurrentUser = Depends(get_current_user),
-    db: Session = Depends(get_db),
-):
+def list_accessible_sources(current_user: CurrentUser, db: Session) -> list[str]:
     store = get_qdrant_storage()
     access_filter = build_access_filter(current_user)
     qdrant_sources = store.list_sources(access_filter=access_filter)
@@ -548,7 +542,15 @@ async def sources(
     for document in db.query(DocumentRecord).all():
         if document_is_accessible(current_user, document):
             db_sources.append(document.source_id)
-    return {"sources": sorted(set(qdrant_sources + db_sources))}
+    return sorted(set(qdrant_sources + db_sources))
+
+
+@app.get("/sources")
+async def sources(
+    current_user: CurrentUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return {"sources": list_accessible_sources(current_user, db)}
 
 
 @app.post("/ingest", response_model=IngestResult)
