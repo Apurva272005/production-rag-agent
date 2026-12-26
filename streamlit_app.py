@@ -12,7 +12,17 @@ import requests
 import streamlit as st
 from dotenv import load_dotenv
 
-from ui_components import alert_card, initials, inject_styles, page_header, role_badge, stat_card
+from ui_components import (
+    alert_card,
+    brand_mark,
+    initials,
+    inject_styles,
+    inject_tilt_script,
+    page_header,
+    role_badge,
+    stat_card,
+    svg_icon,
+)
 
 
 load_dotenv(dotenv_path=Path(__file__).with_name(".env"))
@@ -43,6 +53,7 @@ def init_session_state() -> None:
 st.set_page_config(page_title="RAG Institute Assistant", page_icon="🎓", layout="wide")
 init_session_state()
 inject_styles()
+inject_tilt_script()
 
 
 def get_auth_headers() -> dict[str, str]:
@@ -50,10 +61,51 @@ def get_auth_headers() -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"} if token else {}
 
 
-def clear_auth_state() -> None:
+def clear_auth_state(clear_browser: bool = True) -> None:
     for key in AUTH_STATE_KEYS:
         st.session_state[key] = SESSION_STATE_DEFAULTS[key]
+    if clear_browser:
+        st.session_state["_clear_browser_token"] = True
     st.query_params.clear()
+
+
+def sync_browser_token() -> None:
+    """Keep the Clerk token in browser sessionStorage so page refreshes stay signed in."""
+    if st.session_state.pop("_clear_browser_token", False):
+        st.html(
+            "<script>try{window.sessionStorage.removeItem('rag_clerk_token');}catch(e){}</script>",
+            unsafe_allow_javascript=True,
+        )
+        return
+    token = st.session_state.get("token")
+    if token:
+        st.html(
+            f"<script>try{{window.sessionStorage.setItem('rag_clerk_token', {json.dumps(token)});}}catch(e){{}}</script>",
+            unsafe_allow_javascript=True,
+        )
+
+
+def restore_browser_token() -> None:
+    """If Streamlit restarted session_state on refresh, restore token from sessionStorage."""
+    if st.session_state.get("token") or st.session_state.get("auth_action"):
+        return
+    if st.query_params.get("clerk_token"):
+        return
+    st.html(
+        """<script>
+try {
+  const t = window.sessionStorage.getItem('rag_clerk_token');
+  if (t) {
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has('clerk_token')) {
+      url.searchParams.set('clerk_token', t);
+      window.location.replace(url.toString());
+    }
+  }
+} catch (e) {}
+</script>""",
+        unsafe_allow_javascript=True,
+    )
 
 
 def parse_detail(response: requests.Response) -> tuple[str | None, str | None]:
@@ -151,18 +203,50 @@ def render_sidebar() -> str:
     email = st.session_state.get("user_email") or "Unknown user"
     name = email.split("@", 1)[0].replace(".", " ").replace("_", " ").title()
     with st.sidebar:
-        st.markdown("## 🎓 Institute Portal")
-        st.caption("Knowledge workspace")
-        st.markdown(f'<div class="profile-card"><span class="profile-avatar">{initials(email)}</span><span class="profile-name">{html.escape(name)}</span><div class="profile-email">{html.escape(email)}</div><div style="margin-top:.65rem">{role_badge(role)}</div></div>', unsafe_allow_html=True)
+        st.markdown(
+            f'<div class="portal-brand">{brand_mark(34)}'
+            f'<div class="portal-brand-text">'
+            f'<span class="portal-brand-name">Institute Portal</span>'
+            f'<span class="portal-brand-sub">Knowledge workspace</span>'
+            f'</div></div>',
+            unsafe_allow_html=True,
+        )
+        with st.container(key="sidebar_profile"):
+            st.markdown(
+                f'<div class="profile-card" data-tilt-card>'
+                f'<div class="profile-row">'
+                f'<span class="profile-avatar">{html.escape(initials(email))}</span>'
+                f'<div class="profile-meta">'
+                f'<div class="profile-name">{html.escape(name)}</div>'
+                f'<div class="profile-email">{html.escape(email)}</div>'
+                f'</div></div>'
+                f'<div style="margin-top:.7rem">{role_badge(role)}</div>'
+                f'</div>',
+                unsafe_allow_html=True,
+            )
         st.write("")
         choices = ["Ask"] + (["Documents"] if role in {"faculty", "admin"} else []) + (["Admin"] if role == "admin" else [])
         if st.session_state.get("active_view") not in choices:
             st.session_state["active_view"] = "Ask"
-        selected = st.radio("Workspace", choices, key="active_view", format_func=lambda item: {"Ask": "💬  Ask", "Documents": "📁  Documents", "Admin": "📊  Admin"}[item])
+        selected = st.radio(
+            "Workspace",
+            choices,
+            key="active_view",
+            format_func=lambda item: {
+                "Ask": ":material/forum:  Ask",
+                "Documents": ":material/folder_open:  Documents",
+                "Admin": ":material/admin_panel_settings:  Admin",
+            }[item],
+        )
         st.markdown("---")
-        st.caption(f"Backend: `{FASTAPI_BASE_URL}`")
-        if st.button("Sign out", icon=":material/logout:", width="stretch"):
-            logout_user()
+        with st.container(key="sidebar_footer"):
+            st.markdown(
+                f'<div class="sidebar-backend-pill">{svg_icon("server", 13)}'
+                f'<span>{html.escape(FASTAPI_BASE_URL)}</span></div>',
+                unsafe_allow_html=True,
+            )
+            if st.button("Sign out", icon=":material/logout:", width="stretch", key="sign_out_btn"):
+                logout_user()
     return selected
 
 
@@ -352,13 +436,29 @@ if forward_clerk_callback():
     st.stop()
 
 if not load_clerk_session():
+    if st.session_state.get("_clear_browser_token"):
+        sync_browser_token()
+    else:
+        restore_browser_token()
     with st.sidebar:
-        st.markdown("## 🎓 Institute Portal")
-        st.caption("Secure document intelligence")
-        st.markdown('<div class="portal-card-flat">Sign in with your verified institute account to continue.</div>', unsafe_allow_html=True)
+        st.markdown(
+            f'<div class="portal-brand">{brand_mark(34)}'
+            f'<div class="portal-brand-text">'
+            f'<span class="portal-brand-name">Institute Portal</span>'
+            f'<span class="portal-brand-sub">Secure document intelligence</span>'
+            f'</div></div>',
+            unsafe_allow_html=True,
+        )
+        st.markdown(
+            f'<div class="portal-card-flat" style="display:flex;gap:.55rem;align-items:flex-start">'
+            f'{svg_icon("lock", 15, extra_class="portal-alert-icon")}'
+            f'<span>Sign in with your verified institute account to continue.</span></div>',
+            unsafe_allow_html=True,
+        )
     login_view()
     st.stop()
 
+sync_browser_token()
 active_view = render_sidebar()
 if active_view == "Documents":
     documents_view()

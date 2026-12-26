@@ -1,57 +1,594 @@
+/* ============================================================================
+   RAG Institute Assistant — Design Tokens & Component Styles
+   Light/dark colors are driven by st.context.theme.type in ui_components.py
+   so custom surfaces always stay in sync with Streamlit's native theme switcher.
+   ============================================================================ */
+
 :root {
-  --portal-accent: #087f8c;
-  --portal-accent-strong: #05636e;
-  --portal-teal-soft: #dff4f3;
-  --portal-ink: #102a43;
-  --portal-muted: #627d98;
-  --portal-surface: #ffffff;
-  --portal-surface-muted: #edf4f7;
-  --portal-border: #d9e2ec;
-  --portal-shadow: 0 12px 30px rgba(16, 42, 67, 0.08);
+  /* Core palette (default: light mode; overridden at runtime when dark) */
+  --portal-canvas: #F4F7FA;
+  --portal-surface: #FFFFFF;
+  --portal-surface-glass: rgba(255, 255, 255, 0.78);
+  --portal-surface-muted: #EAF1F5;
+  --portal-border: rgba(15, 41, 64, 0.11);
+  --portal-border-strong: rgba(11, 122, 136, 0.34);
+
+  --portal-ink: #0F2940;
+  --portal-muted: #516A80;
+
+  --portal-accent: #0B7A88;
+  --portal-accent-strong: #075E69;
+  --portal-accent-soft: #E1F3F5;
+  --portal-accent-glow: rgba(11, 122, 136, 0.16);
+  --portal-accent-2: #4F46E5;
+  --portal-accent-2-glow: rgba(79, 70, 229, 0.10);
+
+  --portal-error: #C93B3B;
+  --portal-error-soft: #FEE2E2;
+  --portal-error-ink: #991B1B;
+  --portal-warning: #C98A1A;
+  --portal-warning-soft: #FEF3C7;
+  --portal-warning-ink: #92400E;
+  --portal-success: #0F8A5F;
+  --portal-success-soft: #D1FAE5;
+  --portal-success-ink: #065F46;
+  --portal-info-soft: #DBEAFE;
+  --portal-info-ink: #1E40AF;
+
+  /* Spacing scale */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+  --space-7: 3rem;
+
+  /* Radii */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 22px;
+  --radius-pill: 999px;
+
+  /* Layered shadows */
+  --portal-shadow-sm: 0 2px 8px rgba(15, 41, 64, 0.05), 0 1px 2px rgba(15, 41, 64, 0.04);
+  --portal-shadow: 0 12px 32px rgba(15, 41, 64, 0.08), 0 2px 6px rgba(15, 41, 64, 0.04);
+  --portal-shadow-lg: 0 24px 48px rgba(15, 41, 64, 0.12), 0 4px 12px rgba(15, 41, 64, 0.06);
+  --portal-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.65);
+
+  /* Motion */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-fast: 160ms;
+  --dur-base: 260ms;
+  --dur-slow: 380ms;
+
+  /* Typography */
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --portal-ink: #e6eef5;
-    --portal-muted: #9fb3c8;
-    --portal-surface: #151c24;
-    --portal-surface-muted: #202a35;
-    --portal-border: #344454;
-    --portal-shadow: 0 12px 30px rgba(0, 0, 0, 0.24);
+/* ---------- Layout shell & subtle ambient backdrop ---------- */
+.stApp {
+  background-image:
+    radial-gradient(ellipse 65% 45% at 12% -5%, var(--portal-accent-glow), transparent 70%),
+    radial-gradient(ellipse 55% 40% at 92% 4%, var(--portal-accent-2-glow), transparent 70%);
+  background-attachment: fixed;
+}
+
+.block-container {
+  padding-top: 4.75rem;
+  padding-bottom: 3.75rem;
+  max-width: 1240px;
+}
+
+/* Blend Streamlit's native header bar cleanly while keeping Settings → Theme accessible. */
+[data-testid="stHeader"] {
+  background: transparent;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+footer {
+  visibility: hidden;
+}
+
+/* ---------- Typography hierarchy ---------- */
+.portal-eyebrow {
+  color: var(--portal-accent);
+  font-family: var(--font-sans);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  animation: portalFadeUp var(--dur-base) var(--ease-out) both;
+}
+
+.portal-title {
+  color: var(--portal-ink);
+  font-family: var(--font-sans);
+  font-size: clamp(1.75rem, 3.2vw, 2.75rem);
+  font-weight: 800;
+  line-height: 1.08;
+  letter-spacing: -0.025em;
+  margin: 0.35rem 0 0.65rem;
+  animation: portalFadeUp var(--dur-base) var(--ease-out) 40ms both;
+}
+
+.portal-subtitle {
+  color: var(--portal-muted);
+  font-family: var(--font-sans);
+  font-size: 0.98rem;
+  line-height: 1.62;
+  max-width: 68ch;
+  animation: portalFadeUp var(--dur-base) var(--ease-out) 80ms both;
+}
+
+/* ---------- Surfaces & glassmorphism cards ---------- */
+.portal-card {
+  background: var(--portal-surface-glass);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--portal-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--portal-shadow), var(--portal-highlight);
+  padding: var(--space-5);
+  transition:
+    transform var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-base) var(--ease-out);
+  animation: portalFadeUp var(--dur-base) var(--ease-out) both;
+}
+
+.portal-card:hover {
+  border-color: var(--portal-border-strong);
+  box-shadow: var(--portal-shadow-lg), var(--portal-highlight);
+}
+
+.portal-card-flat {
+  background: var(--portal-surface-muted);
+  border: 1px solid var(--portal-border);
+  border-radius: var(--radius-md);
+  color: var(--portal-muted);
+  font-size: 0.88rem;
+  line-height: 1.5;
+  padding: var(--space-4);
+}
+
+.portal-hero {
+  position: relative;
+  overflow: hidden;
+  background: var(--portal-surface-glass);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid var(--portal-border);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--portal-shadow-lg), var(--portal-highlight);
+  padding: clamp(2rem, 5vw, 3.75rem) clamp(1.25rem, 4vw, 3.5rem);
+  text-align: center;
+  animation: portalFadeUp var(--dur-slow) var(--ease-out) both;
+}
+
+.portal-hero .portal-subtitle {
+  margin: 0 auto;
+}
+
+.portal-mark {
+  align-items: center;
+  background: var(--portal-accent-soft);
+  border: 1px solid var(--portal-border-strong);
+  border-radius: var(--radius-lg);
+  color: var(--portal-accent-strong);
+  display: inline-flex;
+  font-size: 2rem;
+  height: 4rem;
+  justify-content: center;
+  margin-bottom: var(--space-4);
+  width: 4rem;
+  box-shadow: var(--portal-shadow-sm);
+}
+
+/* ---------- Alerts ---------- */
+.portal-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+  border: 1px solid var(--portal-border);
+  border-left: 4px solid var(--portal-accent);
+  background: var(--portal-surface-muted);
+  border-radius: var(--radius-md);
+  color: var(--portal-ink);
+  font-size: 0.92rem;
+  line-height: 1.5;
+  padding: 0.9rem 1.05rem;
+  margin: var(--space-4) 0;
+  animation: portalFadeUp var(--dur-fast) var(--ease-out) both;
+}
+
+.portal-alert-icon {
+  flex: 0 0 auto;
+  margin-top: 0.15rem;
+}
+
+.portal-alert.error {
+  border-left-color: var(--portal-error);
+}
+
+.portal-alert.error .portal-alert-icon {
+  color: var(--portal-error);
+}
+
+.portal-alert.warning {
+  border-left-color: var(--portal-warning);
+}
+
+.portal-alert.warning .portal-alert-icon {
+  color: var(--portal-warning);
+}
+
+.portal-alert.success {
+  border-left-color: var(--portal-success);
+}
+
+.portal-alert.success .portal-alert-icon {
+  color: var(--portal-success);
+}
+
+/* ---------- Brand header & sidebar helpers ---------- */
+.portal-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  margin-bottom: 0.9rem;
+}
+
+.portal-brand-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.portal-brand-name {
+  color: var(--portal-ink);
+  font-size: 0.98rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+
+.portal-brand-sub {
+  color: var(--portal-muted);
+  font-size: 0.74rem;
+  font-weight: 500;
+  margin-top: 0.1rem;
+}
+
+.portal-icon {
+  display: inline-block;
+  vertical-align: middle;
+  flex-shrink: 0;
+}
+
+.st-key-sidebar_profile {
+  margin-bottom: 0.35rem;
+}
+
+.st-key-sidebar_footer {
+  margin-top: 0.75rem;
+}
+
+.sidebar-backend-pill {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  color: var(--portal-muted);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  background: var(--portal-surface-muted);
+  border: 1px solid var(--portal-border);
+  border-radius: var(--radius-sm);
+  padding: 0.42rem 0.6rem;
+  margin-bottom: 0.6rem;
+  overflow-wrap: anywhere;
+}
+
+/* ---------- Profile card & role badges ---------- */
+.profile-card {
+  background: var(--portal-surface-glass);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid var(--portal-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--portal-shadow-sm), var(--portal-highlight);
+  padding: var(--space-4);
+  transition: transform var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
+}
+
+.profile-card:hover {
+  border-color: var(--portal-border-strong);
+}
+
+.profile-row {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+}
+
+.profile-avatar {
+  align-items: center;
+  background: linear-gradient(135deg, var(--portal-accent), var(--portal-accent-2));
+  border-radius: 50%;
+  color: #FFFFFF;
+  display: inline-flex;
+  flex: 0 0 auto;
+  font-size: 0.88rem;
+  font-weight: 700;
+  height: 2.5rem;
+  justify-content: center;
+  width: 2.5rem;
+  box-shadow: 0 4px 12px var(--portal-accent-glow);
+}
+
+.profile-meta {
+  min-width: 0;
+}
+
+.profile-name {
+  color: var(--portal-ink);
+  font-weight: 700;
+  font-size: 0.92rem;
+  line-height: 1.25;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.profile-email {
+  color: var(--portal-muted);
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  overflow-wrap: anywhere;
+  margin-top: 0.15rem;
+}
+
+.role-badge {
+  border-radius: var(--radius-pill);
+  display: inline-block;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  padding: 0.22rem 0.6rem;
+  text-transform: uppercase;
+}
+
+.role-admin {
+  background: var(--portal-error-soft);
+  color: var(--portal-error-ink);
+}
+
+.role-faculty {
+  background: var(--portal-info-soft);
+  color: var(--portal-info-ink);
+}
+
+.role-student {
+  background: var(--portal-success-soft);
+  color: var(--portal-success-ink);
+}
+
+/* ---------- KPI stat cards ---------- */
+.stat-value {
+  color: var(--portal-ink);
+  font-size: 2rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+  margin-top: 0.2rem;
+}
+
+.stat-label {
+  color: var(--portal-muted);
+  font-size: 0.82rem;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+/* ---------- Source citation cards ---------- */
+.source-card {
+  background: var(--portal-surface-muted);
+  border: 1px solid var(--portal-border);
+  border-radius: var(--radius-md);
+  padding: 0.8rem 0.95rem;
+  margin-bottom: 0.5rem;
+  transition:
+    transform var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out);
+}
+
+.source-card:hover {
+  border-color: var(--portal-border-strong);
+  box-shadow: var(--portal-shadow-sm);
+  transform: translateY(-1px);
+}
+
+.source-title {
+  color: var(--portal-ink);
+  font-weight: 700;
+  font-size: 0.92rem;
+}
+
+.source-meta {
+  color: var(--portal-muted);
+  font-size: 0.8rem;
+  line-height: 1.5;
+  margin-top: 0.25rem;
+}
+
+/* ---------- Empty states & skeleton loaders ---------- */
+.empty-state {
+  color: var(--portal-muted);
+  font-size: 0.92rem;
+  line-height: 1.55;
+  padding: var(--space-6) var(--space-4);
+  text-align: center;
+  animation: portalFadeUp var(--dur-base) var(--ease-out) both;
+}
+
+.empty-state-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 3.25rem;
+  height: 3.25rem;
+  border-radius: var(--radius-lg);
+  background: var(--portal-accent-soft);
+  color: var(--portal-accent);
+  border: 1px solid var(--portal-border-strong);
+  margin-bottom: 0.85rem;
+  animation: portalFloat 3.6s ease-in-out infinite;
+}
+
+.empty-state-title {
+  color: var(--portal-ink);
+  font-weight: 700;
+  font-size: 0.98rem;
+  margin-bottom: 0.25rem;
+}
+
+.empty-state-subtitle {
+  color: var(--portal-muted);
+  font-size: 0.88rem;
+  max-width: 44ch;
+  margin: 0 auto;
+}
+
+.portal-skeleton-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: var(--space-4);
+  margin: var(--space-3) 0;
+}
+
+.portal-skeleton {
+  background: linear-gradient(
+    90deg,
+    var(--portal-surface-muted) 25%,
+    var(--portal-border) 50%,
+    var(--portal-surface-muted) 75%
+  );
+  background-size: 200% 100%;
+  border-radius: var(--radius-md);
+  animation: portalShimmer 1.3s ease-in-out infinite;
+}
+
+/* ---------- 3D tilt container opt-in (specular sheen tracks cursor) ---------- */
+[data-tilt-card] {
+  position: relative;
+  overflow: hidden;
+  transform-style: preserve-3d;
+  will-change: transform;
+  background-image: radial-gradient(
+    240px circle at var(--tilt-x, 50%) var(--tilt-y, 50%),
+    var(--portal-accent-glow),
+    transparent 65%
+  );
+}
+
+/* ---------- Micro-interactions & focus rings ---------- */
+.stButton > button,
+.stDownloadButton > button,
+.stLinkButton > a {
+  border-radius: var(--radius-sm);
+  font-weight: 600;
+  transition:
+    transform var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out);
+}
+
+.stButton > button:hover:not(:disabled),
+.stDownloadButton > button:hover:not(:disabled),
+.stLinkButton > a:hover {
+  transform: translateY(-1px);
+  box-shadow: var(--portal-shadow-sm);
+}
+
+.stButton > button:active:not(:disabled),
+.stDownloadButton > button:active:not(:disabled),
+.stLinkButton > a:active {
+  transform: scale(0.98);
+}
+
+.stButton > button:focus-visible,
+.stDownloadButton > button:focus-visible,
+.stLinkButton > a:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--portal-accent);
+  outline-offset: 2px;
+}
+
+/* ---------- Keyframes ---------- */
+@keyframes portalFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
   }
 }
 
-.block-container { padding-top: 2.4rem; padding-bottom: 4rem; max-width: 1440px; }
-[data-testid="stSidebar"] { border-right: 1px solid var(--portal-border); }
-[data-testid="stSidebar"] > div:first-child { padding-top: 1.5rem; }
-[data-testid="stToolbar"], footer { visibility: hidden; }
+@keyframes portalShimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
 
-.portal-eyebrow { color: var(--portal-accent); font-size: 0.75rem; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; }
-.portal-title { color: var(--portal-ink); font-size: clamp(2rem, 4vw, 3.5rem); font-weight: 780; line-height: 1.05; letter-spacing: 0; margin: .35rem 0 .75rem; }
-.portal-subtitle { color: var(--portal-muted); font-size: 1.02rem; line-height: 1.6; max-width: 760px; }
-.portal-card { background: var(--portal-surface); border: 1px solid var(--portal-border); border-radius: 14px; box-shadow: var(--portal-shadow); padding: 1.2rem 1.3rem; }
-.portal-card-flat { background: var(--portal-surface-muted); border: 1px solid var(--portal-border); border-radius: 12px; padding: 1rem 1.1rem; }
-.portal-hero { background: var(--portal-surface); border: 1px solid var(--portal-border); border-radius: 20px; box-shadow: var(--portal-shadow); padding: clamp(2rem, 7vw, 5rem) clamp(1.4rem, 5vw, 4.5rem); text-align: center; }
-.portal-hero .portal-subtitle { margin: 0 auto; }
-.portal-mark { align-items: center; background: var(--portal-teal-soft); border-radius: 16px; color: var(--portal-accent-strong); display: inline-flex; font-size: 2.2rem; height: 4.5rem; justify-content: center; margin-bottom: .9rem; width: 4.5rem; }
-.portal-alert { border-left: 4px solid var(--portal-accent); background: var(--portal-surface-muted); border-radius: 10px; color: var(--portal-ink); padding: .9rem 1rem; margin: 1rem 0; }
-.portal-alert.error { border-left-color: #d64545; }
-.portal-alert.warning { border-left-color: #d99a22; }
-.profile-card { background: var(--portal-surface-muted); border: 1px solid var(--portal-border); border-radius: 14px; padding: 1rem; }
-.profile-avatar { align-items: center; background: var(--portal-accent); border-radius: 50%; color: white; display: inline-flex; font-size: 1rem; font-weight: 750; height: 2.5rem; justify-content: center; margin-right: .65rem; width: 2.5rem; }
-.profile-name { color: var(--portal-ink); font-weight: 700; vertical-align: middle; }
-.profile-email { color: var(--portal-muted); font-size: .78rem; overflow-wrap: anywhere; margin-top: .45rem; }
-.role-badge { border-radius: 999px; display: inline-block; font-size: .7rem; font-weight: 750; letter-spacing: .04em; padding: .25rem .55rem; text-transform: uppercase; }
-.role-admin { background: #fee2e2; color: #991b1b; }
-.role-faculty { background: #dbeafe; color: #1d4ed8; }
-.role-student { background: #d1fae5; color: #047857; }
-.stat-value { color: var(--portal-ink); font-size: 1.7rem; font-weight: 760; }
-.stat-label { color: var(--portal-muted); font-size: .82rem; margin-top: .2rem; }
-.chat-user { background: var(--portal-teal-soft); border-radius: 14px 14px 4px 14px; padding: .9rem 1rem; margin: .45rem 0 .7rem auto; max-width: 82%; }
-.chat-assistant { background: var(--portal-surface); border: 1px solid var(--portal-border); border-radius: 14px 14px 14px 4px; box-shadow: 0 6px 18px rgba(16,42,67,.06); padding: 1rem 1.1rem; max-width: 92%; }
-.source-card { background: var(--portal-surface-muted); border: 1px solid var(--portal-border); border-radius: 10px; padding: .7rem .85rem; }
-.source-title { color: var(--portal-ink); font-weight: 700; }
-.source-meta { color: var(--portal-muted); font-size: .8rem; margin-top: .25rem; }
-.empty-state { color: var(--portal-muted); padding: 2rem 1rem; text-align: center; }
-.stButton > button, .stDownloadButton > button { border-radius: 9px; font-weight: 650; }
-.stTextInput input, .stTextArea textarea, .stSelectbox div[data-baseweb="select"] > div { border-radius: 9px; }
+@keyframes portalFloat {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-5px);
+  }
+}
+
+/* ---------- Responsive (360px+) ---------- */
+@media (max-width: 640px) {
+  .block-container {
+    padding-top: 4.25rem;
+    padding-left: 1rem;
+    padding-right: 1rem;
+  }
+
+  .portal-hero {
+    padding: 1.75rem 1.15rem;
+    border-radius: var(--radius-lg);
+  }
+
+  .portal-card {
+    padding: var(--space-4);
+  }
+}
+
+/* ---------- Accessibility: respect reduced motion ---------- */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

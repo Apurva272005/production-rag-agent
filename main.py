@@ -90,10 +90,10 @@ def build_context_block(matches: list[dict[str, Any]]) -> str:
 
     context_items = []
     for index, match in enumerate(matches, start=1):
-        source_id = match.get("source_id", "unknown")
-        page_num = match.get("page_number", 1)
+        source_id = match.get("source_id") or "unknown"
+        page_num = match.get("page_number") or 1
         ocr_badge = " [OCR]" if match.get("ocr_used") else ""
-        text = match.get("text", "").strip()
+        text = (match.get("text") or "").strip()
         if text:
             context_items.append(f"[{index}] Source: {source_id} (Page {page_num}{ocr_badge})\n{text}")
     return "\n\n".join(context_items) or "No relevant context was found in the ingested documents."
@@ -434,10 +434,144 @@ async def clerk_sign_in(request: Request):
         raise HTTPException(status_code=503, detail="Clerk publishable key and issuer are required")
     return HTMLResponse(
         f"""<!doctype html>
-<html><head><meta charset="utf-8"><title>Sign in</title>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in · RAG Institute Assistant</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <script defer crossorigin="anonymous" src="{frontend_api_url}/npm/@clerk/ui@1/dist/ui.browser.js"></script>
 <script defer crossorigin="anonymous" data-clerk-publishable-key="{publishable_key}" src="{frontend_api_url}/npm/@clerk/clerk-js@6/dist/clerk.browser.js"></script>
-</head><body><div id="clerk-sign-in"></div><p id="status">Loading secure sign-in...</p>
+<style>
+  :root {{
+    --canvas: #F4F7FA;
+    --ink: #0F2940;
+    --muted: #516A80;
+    --accent: #0B7A88;
+    --accent-glow: rgba(11, 122, 136, 0.16);
+    --accent-2-glow: rgba(79, 70, 229, 0.10);
+    --border: rgba(15, 41, 64, 0.12);
+    --surface: rgba(255, 255, 255, 0.72);
+    --shadow: 0 20px 48px rgba(15, 41, 64, 0.10), 0 4px 12px rgba(15, 41, 64, 0.05);
+  }}
+  @media (prefers-color-scheme: dark) {{
+    :root {{
+      --canvas: #0B1220;
+      --ink: #ECF3FA;
+      --muted: #94ADC7;
+      --accent: #22B8C9;
+      --accent-glow: rgba(34, 184, 201, 0.22);
+      --accent-2-glow: rgba(129, 140, 248, 0.16);
+      --border: rgba(148, 173, 199, 0.18);
+      --surface: rgba(19, 30, 51, 0.72);
+      --shadow: 0 24px 56px rgba(0, 0, 0, 0.45), 0 6px 16px rgba(0, 0, 0, 0.28);
+    }}
+  }}
+  * {{ box-sizing: border-box; }}
+  html, body {{
+    margin: 0;
+    padding: 0;
+    min-height: 100svh;
+    font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+    color: var(--ink);
+    background-color: var(--canvas);
+    background-image:
+      radial-gradient(ellipse 65% 50% at 15% -5%, var(--accent-glow), transparent 70%),
+      radial-gradient(ellipse 55% 45% at 88% 8%, var(--accent-2-glow), transparent 70%);
+    background-attachment: fixed;
+  }}
+  .auth-shell {{
+    min-height: 100svh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 2rem 1rem;
+    gap: 1.1rem;
+  }}
+  .auth-header {{
+    text-align: center;
+    max-width: 440px;
+    animation: authFadeUp 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }}
+  .auth-eyebrow {{
+    color: var(--accent);
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    margin-bottom: 0.35rem;
+  }}
+  .auth-title {{
+    margin: 0;
+    font-size: clamp(1.4rem, 3vw, 1.85rem);
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    line-height: 1.15;
+  }}
+  .auth-mount {{
+    width: 100%;
+    max-width: 440px;
+    display: flex;
+    justify-content: center;
+    animation: authFadeUp 320ms cubic-bezier(0.22, 1, 0.36, 1) 40ms both;
+  }}
+  #clerk-sign-in {{
+    display: flex;
+    justify-content: center;
+    width: 100%;
+  }}
+  .auth-status {{
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.88rem;
+    text-align: center;
+    line-height: 1.5;
+  }}
+  .auth-back {{
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    color: var(--accent);
+    font-size: 0.84rem;
+    font-weight: 600;
+    text-decoration: none;
+    padding: 0.45rem 0.85rem;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    transition: transform 160ms ease, border-color 160ms ease;
+  }}
+  .auth-back:hover {{
+    transform: translateY(-1px);
+    border-color: var(--accent);
+  }}
+  .auth-back:focus-visible {{
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }}
+  @keyframes authFadeUp {{
+    from {{ opacity: 0; transform: translateY(8px); }}
+    to {{ opacity: 1; transform: translateY(0); }}
+  }}
+  @media (prefers-reduced-motion: reduce) {{
+    .auth-header, .auth-mount {{ animation: none; }}
+    .auth-back {{ transition: none; }}
+  }}
+</style>
+</head><body>
+<main class="auth-shell">
+  <header class="auth-header">
+    <div class="auth-eyebrow">CHARUSAT institute portal</div>
+    <h1 class="auth-title">RAG Institute Assistant</h1>
+  </header>
+  <section class="auth-mount" aria-label="Sign in">
+    <div id="clerk-sign-in"></div>
+  </section>
+  <p id="status" class="auth-status">Loading secure sign-in...</p>
+  <a class="auth-back" href="{streamlit_url}">&larr; Back to portal</a>
+</main>
 <script>
 const returnUrl = {streamlit_url!r};
 const authCallbackUrl = {auth_callback_url!r};
@@ -447,7 +581,8 @@ window.addEventListener('load', async () => {{
   try {{
     await Clerk.load({{ ui: {{ ClerkUI: window.__internal_ClerkUICtor }} }});
     if (forceSignOut && Clerk.session) {{
-      await Clerk.signOut();
+      await Clerk.signOut({{ redirectUrl: authCallbackUrl }});
+      return;
     }}
     if (!Clerk.session) {{
       Clerk.mountSignIn(document.getElementById('clerk-sign-in'), {{
@@ -456,7 +591,7 @@ window.addEventListener('load', async () => {{
         signUpForceRedirectUrl: authCallbackUrl,
         signUpFallbackRedirectUrl: authCallbackUrl
       }});
-      document.getElementById('status').textContent = 'Sign in with your institute account.';
+      document.getElementById('status').textContent = 'Sign in with your verified institute account.';
       return;
     }}
     const token = await Clerk.session.getToken({{ template }});
@@ -683,13 +818,18 @@ async def ask(
     # Build structured citations with page numbers and OCR badges
     citations: List[CitationItem] = []
     for idx, match in enumerate(matches, start=1):
+        raw_page = match.get("page_number")
+        try:
+            safe_page = int(raw_page) if raw_page is not None else 1
+        except (TypeError, ValueError):
+            safe_page = 1
         citations.append(
             CitationItem(
                 index=idx,
-                source_id=match.get("source_id", "unknown"),
-                page_number=match.get("page_number", 1),
-                ocr_used=match.get("ocr_used", False),
-                text=match.get("text", "")[:350],
+                source_id=str(match.get("source_id") or "unknown"),
+                page_number=max(1, safe_page),
+                ocr_used=bool(match.get("ocr_used")),
+                text=str(match.get("text") or "")[:350],
             )
         )
 
@@ -748,8 +888,6 @@ async def ask(
             choice = completion.choices[0] if completion.choices else None
             if choice and choice.message:
                 raw_text = choice.message.content or ""
-                if not raw_text.strip() and hasattr(choice.message, "reasoning"):
-                    raw_text = getattr(choice.message, "reasoning") or ""
                 if raw_text.strip():
                     answer = raw_text.strip()
                     break

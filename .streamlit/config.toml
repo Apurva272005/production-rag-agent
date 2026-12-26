@@ -1,10 +1,70 @@
 [theme]
 base = "light"
-primaryColor = "#087f8c"
-backgroundColor = "#f7fafc"
-secondaryBackgroundColor = "#edf4f7"
-textColor = "#102a43"
-font = "sans serif"
+font = "'Plus Jakarta Sans':https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+headingFont = "'Plus Jakarta Sans':https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@600;700;800&display=swap"
+codeFont = "'JetBrains Mono':https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&display=swap"
+baseFontSize = 15
+baseFontWeight = 400
+codeFontSize = "0.85rem"
+headingFontSizes = ["36px", "26px", "20px", "16px", "14px", "12px"]
+headingFontWeights = [700, 700, 600, 600, 600, 500]
+baseRadius = "10px"
+buttonRadius = "10px"
+showWidgetBorder = true
+showSidebarBorder = true
+linkUnderline = false
+
+[theme.light]
+primaryColor = "#0B7A88"
+backgroundColor = "#F4F7FA"
+secondaryBackgroundColor = "#EAF1F5"
+textColor = "#0F2940"
+linkColor = "#0B7A88"
+codeTextColor = "#0F2940"
+codeBackgroundColor = "#E6EFF4"
+borderColor = "#D5E0E8"
+dataframeBorderColor = "#D5E0E8"
+dataframeHeaderBackgroundColor = "#EAF1F5"
+redColor = "#C93B3B"
+orangeColor = "#C98A1A"
+greenColor = "#0F8A5F"
+blueColor = "#2563EB"
+violetColor = "#4F46E5"
+grayColor = "#516A80"
+
+[theme.light.sidebar]
+backgroundColor = "#EEF3F6"
+secondaryBackgroundColor = "#E2EBF0"
+codeBackgroundColor = "#E2EBF0"
+textColor = "#0F2940"
+borderColor = "#D5E0E8"
+primaryColor = "#0B7A88"
+
+[theme.dark]
+primaryColor = "#0B7A88"
+backgroundColor = "#0B1220"
+secondaryBackgroundColor = "#131E33"
+textColor = "#ECF3FA"
+linkColor = "#38D0E0"
+codeTextColor = "#E2ECF7"
+codeBackgroundColor = "#1A2740"
+borderColor = "#24344D"
+dataframeBorderColor = "#24344D"
+dataframeHeaderBackgroundColor = "#131E33"
+redColor = "#F87171"
+orangeColor = "#FBBF24"
+greenColor = "#34D399"
+blueColor = "#60A5FA"
+violetColor = "#818CF8"
+grayColor = "#94ADC7"
+
+[theme.dark.sidebar]
+backgroundColor = "#0F172A"
+secondaryBackgroundColor = "#18243A"
+codeBackgroundColor = "#18243A"
+textColor = "#ECF3FA"
+borderColor = "#24344D"
+primaryColor = "#0B7A88"
 
 [server]
 runOnSave = true

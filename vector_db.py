@@ -214,19 +214,19 @@ class QdrantStorage:
                     limit=top_k,
                 )
                 points = res.points
-                contexts = [p.payload["text"] for p in points if p.payload and "text" in p.payload]
-                sources = list(set(p.payload["source_id"] for p in points if p.payload and "source_id" in p.payload))
+                contexts = [p.payload["text"] for p in points if p.payload and p.payload.get("text")]
+                sources = list(set(p.payload["source_id"] for p in points if p.payload and p.payload.get("source_id")))
                 matches = [
                     {
-                        "source_id": p.payload.get("source_id"),
-                        "text": p.payload.get("text"),
-                        "page_number": p.payload.get("page_number", 1),
-                        "ocr_used": p.payload.get("ocr_used", False),
-                        "visibility": p.payload.get("visibility", "public"),
+                        "source_id": p.payload.get("source_id") or "unknown",
+                        "text": p.payload.get("text") or "",
+                        "page_number": p.payload.get("page_number") or 1,
+                        "ocr_used": bool(p.payload.get("ocr_used")),
+                        "visibility": p.payload.get("visibility") or "public",
                         "owner_id": p.payload.get("owner_id"),
                         "department": p.payload.get("department"),
                     }
-                    for p in points if p.payload
+                    for p in points if p.payload and p.payload.get("text")
                 ]
                 return {"contexts": contexts, "sources": sources, "matches": matches}
             except Exception:
