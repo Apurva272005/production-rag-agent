@@ -2,6 +2,11 @@
 .env
 *.env
 
+# React frontend dependencies and build output
+frontend-react/node_modules/
+frontend-react/dist/
+frontend-react/*.tsbuildinfo
+
 # Python & Virtual Environments
 .venv/
 venv/

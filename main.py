@@ -167,6 +167,18 @@ def validate_ingest_scope(user: CurrentUser, visibility: str, department: Option
     return department or user.department or ""
 
 
+def validate_source_write_access(db: Session, user: CurrentUser, source_id: str) -> bool:
+    """Check an existing source before overwriting its file or indexed passages."""
+    if not source_id or len(source_id) > 255 or any(not (char.isalnum() or char in "_-") for char in source_id):
+        raise HTTPException(status_code=400, detail="Document ID may contain only letters, numbers, hyphens, and underscores")
+    document = db.query(DocumentRecord).filter(DocumentRecord.source_id == source_id).first()
+    if document and not document_is_manageable(user, document):
+        raise HTTPException(status_code=403, detail="You can only replace documents you manage")
+    if not document and user.role != "admin" and os.path.exists(os.path.join(STORAGE_DIR, f"{source_id}.pdf")):
+        raise HTTPException(status_code=409, detail="A document with this ID already exists")
+    return document is not None
+
+
 def enforce_query_rate_limit(db: Session, user: CurrentUser) -> None:
     cutoff = datetime.utcnow() - timedelta(minutes=1)
     recent = (
@@ -351,7 +363,7 @@ cors_origins = [
     origin.strip()
     for origin in os.getenv(
         "CORS_ALLOWED_ORIGINS",
-        os.getenv("STREAMLIT_URL", "http://127.0.0.1:8501"),
+        "http://127.0.0.1:5173,http://localhost:5173",
     ).split(",")
     if origin.strip()
 ]
@@ -656,12 +668,13 @@ async def ingest(
 ) -> IngestResult:
     try:
         department = validate_ingest_scope(current_user, req.visibility, req.department)
+        source_exists = validate_source_write_access(db, current_user, req.source_id)
         result = ingest_pdf_file(
             pdf_path=req.pdf_path,
             source_id=req.source_id,
             visibility=req.visibility,
             uploaded_by=current_user.id,
-            replace_existing=req.replace_existing,
+            replace_existing=req.replace_existing and (source_exists or current_user.role == "admin"),
             owner_id=current_user.id,
             department=department,
             db=db,
@@ -689,29 +702,45 @@ async def upload_file(
     target_source = source_id or os.path.splitext(file.filename)[0]
     target_source = "".join(c if (c.isalnum() or c in "_-") else "_" for c in target_source)
     storage_path = os.path.join(STORAGE_DIR, f"{target_source}.pdf")
+    remove_unindexed_file = False
 
     try:
         department = validate_ingest_scope(current_user, visibility, department)
+        source_exists = validate_source_write_access(db, current_user, target_source)
         content = await file.read()
-        with open(storage_path, "wb") as f:
-            f.write(content)
+        try:
+            with open(storage_path, "xb" if current_user.role == "faculty" and not source_exists else "wb") as f:
+                remove_unindexed_file = current_user.role == "faculty" and not source_exists
+                f.write(content)
+        except FileExistsError as exc:
+            raise HTTPException(status_code=409, detail="A document with this ID already exists") from exc
 
         result = ingest_pdf_file(
             pdf_path=storage_path,
             source_id=target_source,
             visibility=visibility,
             uploaded_by=current_user.id,
-            replace_existing=replace_existing,
+            replace_existing=replace_existing and (source_exists or current_user.role == "admin"),
             owner_id=current_user.id,
             department=department,
             db=db,
         )
+        if result.status == "success":
+            remove_unindexed_file = False
         write_audit(db, current_user, "ingest", target_source, f"visibility={visibility}; department={department}")
         return result
     except HTTPException:
         raise
     except Exception as err:
         raise HTTPException(status_code=500, detail=f"File upload failed: {err}")
+    finally:
+        if remove_unindexed_file:
+            try:
+                os.unlink(storage_path)
+            except FileNotFoundError:
+                pass
+            except OSError:
+                logger.exception("Could not remove an unindexed upload")
 
 
 @app.post("/upload-batch")
@@ -729,27 +758,43 @@ async def upload_multiple_files(
         raw_name = os.path.splitext(file.filename)[0]
         target_source = "".join(c if (c.isalnum() or c in "_-") else "_" for c in raw_name)
         storage_path = os.path.join(STORAGE_DIR, f"{target_source}.pdf")
+        remove_unindexed_file = False
         try:
             department = validate_ingest_scope(current_user, visibility, department)
+            source_exists = validate_source_write_access(db, current_user, target_source)
             content = await file.read()
-            with open(storage_path, "wb") as f:
-                f.write(content)
+            try:
+                with open(storage_path, "xb" if current_user.role == "faculty" and not source_exists else "wb") as f:
+                    remove_unindexed_file = current_user.role == "faculty" and not source_exists
+                    f.write(content)
+            except FileExistsError as exc:
+                raise HTTPException(status_code=409, detail="A document with this ID already exists") from exc
 
             res = ingest_pdf_file(
                 pdf_path=storage_path,
                 source_id=target_source,
                 visibility=visibility,
                 uploaded_by=current_user.id,
-                replace_existing=replace_existing,
+                replace_existing=replace_existing and (source_exists or current_user.role == "admin"),
                 owner_id=current_user.id,
                 department=department,
                 db=db,
             )
+            if res.status == "success":
+                remove_unindexed_file = False
             write_audit(db, current_user, "ingest", target_source, f"visibility={visibility}; department={department}")
             results.append(res.model_dump())
             total_chunks += res.chunks_ingested
         except Exception as err:
             results.append({"status": "failed", "source_id": file.filename, "error": str(err), "chunks_ingested": 0})
+        finally:
+            if remove_unindexed_file:
+                try:
+                    os.unlink(storage_path)
+                except FileNotFoundError:
+                    pass
+                except OSError:
+                    logger.exception("Could not remove an unindexed upload")
 
     return {
         "status": "completed",
@@ -958,8 +1003,10 @@ async def preview_page(
     """Renders a high-resolution PNG image of the requested PDF page with RBAC validation."""
     doc_record = db.query(DocumentRecord).filter(DocumentRecord.source_id == source_id).first()
     
-    # Check visibility permissions
-    if doc_record and not document_is_accessible(current_user, doc_record):
+    # A file without an access record must not bypass visibility checks.
+    if doc_record is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Source document not found")
+    if not document_is_accessible(current_user, doc_record):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Access forbidden: document is outside your role or department scope",

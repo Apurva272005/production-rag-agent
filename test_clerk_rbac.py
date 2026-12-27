@@ -61,6 +61,26 @@ def test_admin_allowlist_requires_faculty_domain(monkeypatch):
     assert role_from_email("admin@charusat.edu.in") == "admin"
 
 
+def test_extra_configured_domains_and_off_domain_admins_are_rejected(monkeypatch):
+    monkeypatch.setenv("STUDENT_DOMAINS", "charusat.edu.in,edu.charusat.org,other.example")
+    monkeypatch.setenv("FACULTY_DOMAINS", "charusat.org,charusat.ac.in,faculty.example")
+    monkeypatch.setenv("ADMIN_EMAILS", "outsider@other.example")
+    monkeypatch.setenv("ADMIN_EXCEPTION_EMAILS", "exception@example.com")
+    assert role_from_email("student@other.example") is None
+    assert role_from_email("faculty@faculty.example") is None
+    assert role_from_email("outsider@other.example") is None
+    assert role_from_email("exception@example.com") == "admin"
+
+
+def test_multiple_admin_exceptions_fail_closed(monkeypatch):
+    monkeypatch.setenv("STUDENT_DOMAINS", "charusat.edu.in,edu.charusat.org")
+    monkeypatch.setenv("FACULTY_DOMAINS", "charusat.org,charusat.ac.in")
+    monkeypatch.setenv("ADMIN_EMAILS", "admin@charusat.org")
+    monkeypatch.setenv("ADMIN_EXCEPTION_EMAILS", "first@example.com,second@example.com")
+    assert role_from_email("first@example.com") is None
+    assert role_from_email("second@example.com") is None
+
+
 def test_unverified_primary_email_is_rejected(monkeypatch):
     monkeypatch.setattr(
         clerk_auth,
@@ -100,9 +120,9 @@ def test_clerk_api_failure_returns_503(monkeypatch):
         lambda user_id: (_ for _ in ()).throw(ClerkAPIError("Clerk unavailable")),
     )
     monkeypatch.setattr(
-        clerk_auth,
-        "delete_user",
-        lambda user_id: pytest.fail("API failures must not delete Clerk users"),
+        clerk_auth.requests,
+        "delete",
+        lambda *args, **kwargs: pytest.fail("API failures must not delete Clerk users"),
     )
 
     response = TestClient(main.app).get(
@@ -133,7 +153,7 @@ def test_non_charusat_user_gets_exact_forbidden_response(monkeypatch):
         "resolve_verified_email",
         lambda user_id: ("outsider@gmail.com", "domain_not_allowed"),
     )
-    monkeypatch.setattr(clerk_auth, "delete_user", lambda user_id: True)
+    monkeypatch.setattr(clerk_auth.requests, "delete", lambda *args, **kwargs: pytest.fail("Denied users must not be deleted"))
 
     response = TestClient(main.app).get(
         "/auth/me",

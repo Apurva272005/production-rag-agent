@@ -6,6 +6,9 @@ import os
 
 
 ROLES = {"admin", "faculty", "student"}
+STUDENT_EMAIL_DOMAINS = frozenset({"charusat.edu.in", "edu.charusat.org"})
+FACULTY_EMAIL_DOMAINS = frozenset({"charusat.org", "charusat.ac.in"})
+CHARUSAT_EMAIL_DOMAINS = STUDENT_EMAIL_DOMAINS | FACULTY_EMAIL_DOMAINS
 
 
 def parsed_setting(name: str) -> list[str]:
@@ -24,6 +27,8 @@ def validate_domain_settings() -> None:
         missing.append("ADMIN_EMAILS or ADMIN_EXCEPTION_EMAILS")
     if missing:
         raise RuntimeError(f"Required Clerk membership settings are empty: {', '.join(missing)}")
+    if len(parsed_setting("ADMIN_EXCEPTION_EMAILS")) > 1:
+        raise RuntimeError("Only one admin exception email can be configured")
 
 
 def _configured_values(name: str) -> set[str]:
@@ -32,14 +37,18 @@ def _configured_values(name: str) -> set[str]:
 
 def is_configured_admin_email(email: str | None) -> bool:
     normalized = (email or "").strip().lower()
-    return bool(normalized) and normalized in (
-        _configured_values("ADMIN_EMAILS") | _configured_values("ADMIN_EXCEPTION_EMAILS")
-    )
+    if is_admin_exception_email(normalized):
+        return True
+    if normalized.count("@") != 1:
+        return False
+    local_part, domain = normalized.rsplit("@", 1)
+    return bool(local_part) and domain in CHARUSAT_EMAIL_DOMAINS and normalized in _configured_values("ADMIN_EMAILS")
 
 
 def is_admin_exception_email(email: str | None) -> bool:
     normalized = (email or "").strip().lower()
-    return bool(normalized) and normalized in _configured_values("ADMIN_EXCEPTION_EMAILS")
+    exceptions = parsed_setting("ADMIN_EXCEPTION_EMAILS")
+    return bool(normalized) and len(exceptions) == 1 and normalized == exceptions[0]
 
 
 def role_from_email(email: str | None) -> str | None:
@@ -52,8 +61,8 @@ def role_from_email(email: str | None) -> str | None:
     if not local_part or not domain:
         return None
 
-    student_domains = _configured_values("STUDENT_DOMAINS")
-    faculty_domains = _configured_values("FACULTY_DOMAINS")
+    student_domains = _configured_values("STUDENT_DOMAINS") & STUDENT_EMAIL_DOMAINS
+    faculty_domains = _configured_values("FACULTY_DOMAINS") & FACULTY_EMAIL_DOMAINS
     if is_configured_admin_email(normalized):
         return "admin"
     if domain in student_domains:

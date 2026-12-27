@@ -117,7 +117,7 @@ def test_clerk_lookup_failures_are_service_unavailable_and_do_not_delete(monkeyp
     )
     monkeypatch.setattr(clerk_auth, "get_user", Mock(side_effect=failure))
     delete = Mock()
-    monkeypatch.setattr(clerk_auth, "delete_user", delete)
+    monkeypatch.setattr(clerk_auth.requests, "delete", delete)
 
     response = TestClient(main.app).get(
         "/auth/me",
@@ -148,7 +148,7 @@ def test_deleted_clerk_user_returns_session_invalid(monkeypatch):
     assert response.json()["detail"]["reason"] == "session_invalid"
 
 
-def test_verified_gmail_is_domain_rejected_and_deleted(monkeypatch):
+def test_verified_gmail_is_domain_rejected_without_deleting_account(monkeypatch):
     _configure_domains(monkeypatch)
     import main
 
@@ -164,7 +164,7 @@ def test_verified_gmail_is_domain_rejected_and_deleted(monkeypatch):
         lambda user_id: _clerk_user([_address("email_1", "user@gmail.com")], "email_1"),
     )
     delete = Mock(return_value=True)
-    monkeypatch.setattr(clerk_auth, "delete_user", delete)
+    monkeypatch.setattr(clerk_auth.requests, "delete", delete)
 
     response = TestClient(main.app).get(
         "/auth/me",
@@ -172,7 +172,8 @@ def test_verified_gmail_is_domain_rejected_and_deleted(monkeypatch):
     )
     assert response.status_code == 403
     assert response.json()["detail"]["reason"] == "domain_not_allowed"
-    delete.assert_called_once_with("gmail_user")
+    assert response.json()["detail"]["message"] == "You are not a CHARUSAT Member"
+    delete.assert_not_called()
 
 
 @pytest.mark.parametrize("value", [None, "", " pk_test_secret", '"sk_test_secret"', "sk test_secret", "pk_test_secret"])

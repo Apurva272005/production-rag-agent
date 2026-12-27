@@ -16,8 +16,8 @@ import requests
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jose import JWTError, jwt
-from clerk_api import ClerkAPIError, ClerkConfigurationError, delete_user, get_user, update_public_metadata
-from clerk_policy import is_admin_exception_email, is_configured_admin_email, role_from_email
+from clerk_api import ClerkAPIError, ClerkConfigurationError, get_user, update_public_metadata
+from clerk_policy import is_admin_exception_email, role_from_email
 from database import get_db
 from models_db import AuditLog
 
@@ -338,16 +338,7 @@ def get_current_user(
         ) from exc
 
     if resolution_reason != "ok":
-        if resolution_reason == "domain_not_allowed" and not is_configured_admin_email(verified_email):
-            try:
-                delete_user(decoded.id)
-            except Exception as exc:
-                logger.exception("Non-member Clerk deletion failed for user_id=%s", decoded.id)
-                _audit_membership_attempt(db, decoded.id, f"non-member deletion failed: {type(exc).__name__}")
-            else:
-                _audit_membership_attempt(db, decoded.id, f"non-member deleted: {verified_email}")
-        else:
-            _audit_membership_attempt(db, decoded.id, resolution_reason)
+        _audit_membership_attempt(db, decoded.id, resolution_reason)
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail={
