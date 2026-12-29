@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { AlertCircle, Download, Eye, FileText, Loader2, Send, Sparkles, X } from 'lucide-react'
 import { AnswerContent } from '../components/AnswerContent'
 import { ChatControls } from '../components/ChatControls'
+import { ChatWelcome } from '../components/ChatWelcome'
 import {
   askQuestion,
   exportAnswerPdf,
@@ -17,13 +18,6 @@ interface ChatMessage {
   question?: string
   citations?: Citation[]
 }
-
-const SUGGESTED_QUESTIONS = [
-  'What are the key prerequisites in the syllabus?',
-  'Summarize the decisions from the latest BoS meeting.',
-  'Which electives are offered this semester?',
-  'Explain the evaluation scheme for this course.',
-]
 
 interface ChatPageProps {
   getApiToken: () => Promise<string>
@@ -236,29 +230,7 @@ export function ChatPage({ getApiToken }: ChatPageProps) {
 
       <div className="flex min-h-[380px] flex-1 flex-col rounded-3xl border border-line bg-surface p-4 sm:p-6">
         {messages.length === 0 ? (
-          <div className="m-auto flex max-w-xl flex-col items-center py-8 text-center">
-            <div className="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-accent-soft text-accent">
-              <Sparkles size={22} aria-hidden="true" />
-            </div>
-            <h2 className="mt-4 text-lg font-semibold text-ink">
-              Start with a question
-            </h2>
-            <p className="mt-1.5 text-sm text-ink-muted">
-              Answers are grounded in documents visible to your role, with source and page citations underneath.
-            </p>
-            <div className="mt-6 flex flex-wrap justify-center gap-2">
-              {SUGGESTED_QUESTIONS.map((q) => (
-                <button
-                  key={q}
-                  type="button"
-                  onClick={() => void submitQuestion(q)}
-                  className="cursor-pointer rounded-full border border-line bg-cream px-4 py-2 text-xs font-medium text-ink transition hover:border-ink sm:text-sm"
-                >
-                  {q}
-                </button>
-              ))}
-            </div>
-          </div>
+          <ChatWelcome />
         ) : (
           <div role="log" aria-live="polite" aria-relevant="additions text" className="flex flex-1 flex-col gap-5 overflow-y-auto pb-4">
             {messages.map((msg) => (
