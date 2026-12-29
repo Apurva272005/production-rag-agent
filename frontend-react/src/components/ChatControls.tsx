@@ -18,16 +18,14 @@ function compactSource(source: string) {
   return name.length > 34 ? name.slice(0, 31).trimEnd() + '…' : name
 }
 
-export function ChatControls({ sources, selectedSource, onSourceChange, topK, onTopKChange }: ChatControlsProps) {
+export function ChatControls({ sources, selectedSource, onSourceChange }: ChatControlsProps) {
   const documentRef = useRef<HTMLDetailsElement>(null)
-  const detailsRef = useRef<HTMLDetailsElement>(null)
 
   useEffect(() => {
     function closeOnOutsideClick(event: PointerEvent) {
-      for (const details of [documentRef.current, detailsRef.current]) {
-        if (details?.open && !details.contains(event.target as Node)) {
-          details.open = false
-        }
+      const details = documentRef.current
+      if (details?.open && !details.contains(event.target as Node)) {
+        details.open = false
       }
     }
     document.addEventListener('pointerdown', closeOnOutsideClick)
@@ -45,7 +43,7 @@ export function ChatControls({ sources, selectedSource, onSourceChange, topK, on
 
   return (
     <div className="w-full rounded-2xl border border-line bg-surface px-3.5 sm:w-[260px]">
-      <div className="flex min-w-0 items-center gap-3 border-b border-line py-2">
+      <div className="flex min-w-0 items-center gap-3 py-2.5">
         <span className="shrink-0 text-xs font-medium text-ink-muted">Document</span>
         <details
           ref={documentRef}
@@ -95,39 +93,6 @@ export function ChatControls({ sources, selectedSource, onSourceChange, topK, on
         </details>
       </div>
 
-      <details
-        ref={detailsRef}
-        className="relative"
-        onKeyDown={(event) => {
-          if (event.key === 'Escape' && detailsRef.current?.open) {
-            closeAndFocus(detailsRef.current)
-          }
-        }}
-      >
-        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 py-3 text-xs [&::-webkit-details-marker]:hidden">
-          <span className="font-medium text-ink-muted">Passages</span>
-          <span className="inline-flex items-center gap-2 font-semibold text-ink">
-            {topK} <ChevronDown size={14} className="text-ink-muted" aria-hidden="true" />
-          </span>
-        </summary>
-        <fieldset className="absolute right-0 top-full z-20 mt-1 w-full rounded-xl border border-line bg-surface p-1.5 shadow-[0_12px_32px_rgba(24,22,20,0.12)]">
-          <legend className="sr-only">Number of passages</legend>
-          {[3, 5, 8, 10].map((count) => (
-            <label key={count} className="flex cursor-pointer items-center gap-2.5 rounded-lg px-3 py-2 text-xs text-ink hover:bg-cream">
-              <input
-                type="radio"
-                name="context-passages"
-                value={count}
-                checked={topK === count}
-                onChange={() => onTopKChange(count)}
-                onClick={() => closeAndFocus(detailsRef.current)}
-                className="accent-accent"
-              />
-              <span>{count} passages</span>
-            </label>
-          ))}
-        </fieldset>
-      </details>
     </div>
   )
 }
